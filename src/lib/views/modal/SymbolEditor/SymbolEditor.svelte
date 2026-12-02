@@ -93,7 +93,7 @@
 				const value = field_value !== undefined ? field_value : getCachedPlaceholder(field)
 				return {
 					...field,
-					value
+					value: cloneDeep(value)
 				}
 			})
 		}
@@ -111,22 +111,17 @@
 
 		// Remove content when field deleted
 		function removeNonexistantKeys() {
-			Object.keys(local_content[$locale]).forEach((key) => {
-				if (!find(fields, ['key', key])) {
-					Object.keys(local_content).forEach((loc) => {
-						delete updated_local_content[loc][key]
-					})
+			for (const values of Object.values(updated_local_content)) {
+				for (const key of Object.keys(values)) {
+					if (!find(fields, ['key', key])) delete values[key]
 				}
-			})
-			refreshPreview()
+			}
 		}
 
 		function addMissingKeys() {
 			fields.forEach((field) => {
-				if (local_content[$locale][field.key] === undefined) {
-					Object.keys(local_content).forEach((loc) => {
-						updated_local_content[loc][field.key] = getEmptyValue(field)
-					})
+				for (const values of Object.values(updated_local_content)) {
+					if (values[field.key] === undefined) values[field.key] = getEmptyValue(field)
 				}
 			})
 		}
@@ -138,21 +133,18 @@
 			if (!local_content[loc]) {
 				local_content = {
 					...local_content,
-					[loc]: local_content['en']
+					[loc]: cloneDeep(local_content.en || {})
 				}
 			}
 		})
 	}
 
 	function save_local_content() {
-		// TODO
-		// save field value to all locales where block is used
-		// when block gets added to page, add static value as content to locale
 		local_content = {
 			...local_content,
 			[$locale]: {
 				...local_content[$locale],
-				..._chain(fields).keyBy('key').mapValues('value').value()
+				...cloneDeep(_chain(fields).keyBy('key').mapValues('value').value())
 			}
 		}
 	}
@@ -237,11 +229,19 @@
 
 		if (!disableSave) {
 			// code & fields gets saved to symbol
-			await actions.symbols.update(symbol.id, {
-				code: local_code,
-				content: local_content,
-				fields
-			})
+			disableSave = true
+			try {
+				await actions.symbols.update(symbol.id, {
+					code: local_code,
+					content: local_content,
+					fields: fields.map(({ value, ...field }) => field)
+				})
+			} catch (error) {
+				window.alert(error.message)
+				return
+			} finally {
+				disableSave = false
+			}
 
 			header.button.onclick()
 		}

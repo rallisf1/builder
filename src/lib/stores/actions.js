@@ -25,17 +25,34 @@ export async function hydrate_active_data(data) {
 	update_site(data.site)
 }
 
-/** @returns {void} */
-export function undo_change() {
-	const { current } = get(timeline)
-	current?.undoing(current.data)
-	timeline.undo()
+let changing_history = false
+
+export async function undo_change() {
+	const { current, first } = get(timeline)
+	if (first || changing_history) return
+	changing_history = true
+	try {
+		await current.undoing(current.data)
+		timeline.undo()
+	} catch (error) {
+		window.alert(error.message)
+	} finally {
+		changing_history = false
+	}
 }
 
-/** @returns {void} */
-export function redo_change() {
-	const { data, doing } = timeline.redo()
-	doing(data)
+export async function redo_change() {
+	const next = timeline.peekRedo()
+	if (!next || changing_history) return
+	changing_history = true
+	try {
+		await next.doing(next.data)
+		timeline.redo()
+	} catch (error) {
+		window.alert(error.message)
+	} finally {
+		changing_history = false
+	}
 }
 
 export const symbols = {
@@ -43,10 +60,9 @@ export const symbols = {
 		await update_timeline({
 			doing: async () => {
 				// apply site languages to symbol
-				for (let language in get(site_content)) {
-					if (!symbol.hasOwnProperty(language)) {
-						// Set the corresponding language in the 'symbol.content' object
-						symbol.content[language] = symbol.content['en']
+				for (const language of Object.keys(get(site_content))) {
+					if (!Object.hasOwn(symbol.content, language)) {
+						symbol.content[language] = cloneDeep(symbol.content.en || {})
 					}
 				}
 				stores.symbols.update((store) => [...store.slice(0, index), symbol, ...store.slice(index)])
@@ -69,36 +85,19 @@ export const symbols = {
 		})
 	},
 	update: async (updated_symbol_id, updated_symbol_props) => {
-		const original_symbols = _.cloneDeep(get(stores.symbols))
-		const original_symbol = _.cloneDeep(
-			original_symbols.find((symbol) => symbol.id === updated_symbol_id)
-		)
-		const original_sections = _.cloneDeep(get(stores.sections))
+		const symbol = get(stores.symbols).find((item) => item.id === updated_symbol_id)
+		const original = cloneDeep(_.pick(symbol, Object.keys(updated_symbol_props)))
+
+		async function persist(data) {
+			await dataChanged({ table: 'symbols', action: 'update', id: updated_symbol_id, data })
+			stores.symbols.update((items) =>
+				items.map((item) => item.id === updated_symbol_id ? { ...item, ...data } : item)
+			)
+		}
 
 		await update_timeline({
-			doing: async () => {
-				stores.symbols.update((store) =>
-					store.map((symbol) =>
-						symbol.id === updated_symbol_id ? { ...symbol, ...updated_symbol_props } : symbol
-					)
-				)
-				dataChanged({
-					table: 'symbols',
-					action: 'update',
-					data: updated_symbol_props,
-					id: updated_symbol_id
-				})
-			},
-			undoing: async () => {
-				stores.symbols.set(original_symbols)
-				stores.sections.set(original_sections)
-				await dataChanged({
-					table: 'symbols',
-					action: 'update',
-					data: original_symbol,
-					id: original_symbol.id
-				})
-			}
+			doing: () => persist(updated_symbol_props),
+			undoing: () => persist(original)
 		})
 	},
 	delete: async (symbol_to_delete) => {
@@ -583,70 +582,61 @@ export async function update_page_preview(page = get(activePage.default)) {
 	// }
 }
 
-// extract symbol/instance content from updated section content
-export async function update_section_content(section, updated_content) {
-	const symbol = get(stores.symbols).find((symbol) => symbol.id === section.symbol)
+// Keep shared static values and per-instance values in their respective locale maps.
+export async function update_section_content(section, draft, properties = {}, original_symbol) {
+	const symbol = original_symbol || get(stores.symbols).find((item) => item.id === section.symbol)
+	const instance = get(stores.sections).find((item) => item.id === section.id) || section
+	const previous_symbol = { content: cloneDeep(symbol.content) }
+	const previous_section = { content: cloneDeep(section.content) }
+	const next_symbol = { ...properties, content: cloneDeep(symbol.content || {}) }
+	const next_section = { content: cloneDeep(instance.content || {}) }
+	const fields = new Map((properties.fields || symbol.fields).map((field) => [field.key, field]))
 
-	const original_symbol_content = _.cloneDeep(symbol.content)
-	const original_section_content = _.cloneDeep(section.content)
+	for (const key of Object.keys(properties)) previous_symbol[key] = cloneDeep(symbol[key])
+	for (const [loc, values] of Object.entries(draft)) {
+		for (const [key, value] of Object.entries(values)) {
+			const field = fields.get(key)
+			if (!field || value === undefined) continue
+			const target = field.is_static ? next_symbol.content : next_section.content
+			const other = field.is_static ? next_section.content : next_symbol.content
+			target[loc] = { ...target[loc], [key]: cloneDeep(value) }
+			if (properties.fields && other[loc]) delete other[loc][key]
+		}
+	}
+	if (properties.fields) {
+		const removed = symbol.fields.filter((field) => !fields.has(field.key))
+		for (const content of [next_symbol.content, next_section.content]) {
+			for (const values of Object.values(content)) {
+				for (const field of removed) delete values[field.key]
+			}
+		}
+	}
+
+	async function persist(expected_symbol, expected_section, updated_symbol, updated_section) {
+		await dataChanged({
+			table: 'sections',
+			action: 'save_block',
+			id: section.id,
+			data: {
+				block_id: section.id,
+				expected_symbol_id: symbol.id,
+				expected_symbol,
+				expected_section,
+				updated_symbol,
+				updated_section
+			}
+		})
+		stores.symbols.update((items) =>
+			items.map((item) => item.id === symbol.id ? { ...item, ...updated_symbol } : item)
+		)
+		stores.sections.update((items) =>
+			items.map((item) => item.id === section.id ? { ...item, ...updated_section } : item)
+		)
+	}
 
 	await update_timeline({
-		doing: async () => {
-			const updated_symbol_content = cloneDeep(symbol.content)
-			const updated_instance_content = {}
-
-			Object.entries(updated_content).forEach(([language_key, language_content]) => {
-				Object.entries(language_content).forEach(([field_key, field_value]) => {
-					const matching_field = symbol.fields.find((field) => field.key === field_key)
-					if (matching_field.is_static) {
-						updated_symbol_content[language_key] = {
-							...updated_symbol_content[language_key],
-							[field_key]: field_value
-						}
-					} else {
-						updated_instance_content[language_key] = {
-							...updated_instance_content[language_key],
-							[field_key]: field_value
-						}
-					}
-				})
-			})
-
-			stores.symbols.update((store) =>
-				store.map((s) => (s.id === symbol.id ? { ...s, content: updated_symbol_content } : s))
-			)
-			stores.sections.update((store) =>
-				store.map((s) => (s.id === section.id ? { ...s, content: updated_instance_content } : s))
-			)
-			await Promise.all([
-				dataChanged({
-					table: 'sections',
-					action: 'update',
-					id: section.id,
-					data: { content: updated_instance_content }
-				}),
-				dataChanged({
-					table: 'symbols',
-					action: 'update',
-					id: symbol.id,
-					data: { content: updated_symbol_content }
-				})
-			])
-		},
-		undoing: async () => {
-			stores.symbols.update((store) =>
-				store.map((s) => (s.id === symbol.id ? { ...s, content: original_symbol_content } : s))
-			)
-			stores.sections.update((store) =>
-				store.map((s) => (s.id === section.id ? { ...s, content: original_section_content } : s))
-			)
-			await dataChanged({
-				table: 'sections',
-				action: 'update',
-				id: section.id,
-				data: { content: original_section_content }
-			})
-		}
+		doing: () => persist(previous_symbol, previous_section, next_symbol, next_section),
+		undoing: () => persist(next_symbol, next_section, previous_symbol, previous_section)
 	})
 	update_page_preview()
 }

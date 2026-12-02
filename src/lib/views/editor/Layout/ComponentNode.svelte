@@ -50,11 +50,14 @@
 	$: node && compile_component_code(symbol.code)
 
 	async function save_edited_value(key, value) {
-		_.set(local_component_data, key, value)
-		await update_section_content(block, {
-			...block.content,
-			[$locale]: local_component_data
-		})
+		const draft = _.set(_.cloneDeep(local_component_data), key, value)
+		const [field] = _.toPath(key)
+		try {
+			await update_section_content(block, { [$locale]: { [field]: draft[field] } })
+			local_component_data = draft
+		} catch (error) {
+			window.alert(error.message)
+		}
 	}
 
 	let floatingMenu, bubbleMenu

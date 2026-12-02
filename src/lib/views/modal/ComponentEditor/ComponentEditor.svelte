@@ -11,7 +11,7 @@
 
 <script>
 	import { setContext } from 'svelte'
-	import _, { cloneDeep, find, isEqual, chain as _chain } from 'lodash-es'
+	import _, { cloneDeep, find, chain as _chain } from 'lodash-es'
 	import HSplitPane from './HSplitPane.svelte'
 	import { Tabs } from '../../../components/misc'
 
@@ -69,34 +69,20 @@
 	let local_code = cloneDeep(symbol.code)
 
 	// on-screen fields w/ values included
-	let fields = symbol.fields
+	let fields = cloneDeep(symbol.fields)
 
 	// local copy of component content to modify & save
 	let local_content = get_local_content()
 	function get_local_content() {
-		let combined_content = component.content
-		symbol.fields.forEach((field) => {
-			if (field.is_static) {
-				const value = symbol.content[$locale][field.key]
-				combined_content = {
-					...combined_content,
-					[$locale]: {
-						...combined_content[$locale],
-						[field.key]: value !== undefined ? value : getCachedPlaceholder(field)
-					}
-				}
-			} else {
-				const value = component.content[$locale][field.key]
-				combined_content = {
-					...combined_content,
-					[$locale]: {
-						...combined_content[$locale],
-						[field.key]: value !== undefined ? value : getCachedPlaceholder(field)
-					}
-				}
-			}
-		})
-		return combined_content
+		const locales = new Set([$locale, ...Object.keys($content), ...Object.keys(component.content || {}), ...Object.keys(symbol.content || {})])
+		return Object.fromEntries([...locales].map((loc) => [loc, get_locale_content(loc)]))
+	}
+
+	function get_locale_content(loc) {
+		return Object.fromEntries(symbol.fields.map((field) => {
+			const source = field.is_static ? symbol.content : component.content
+			return [field.key, cloneDeep(source?.[loc]?.[field.key])]
+		}))
 	}
 
 	// component data for compiling
@@ -120,7 +106,7 @@
 				const value = field_value !== undefined ? field_value : getCachedPlaceholder(field)
 				return {
 					...field,
-					value
+					value: cloneDeep(value)
 				}
 			})
 		}
@@ -138,24 +124,17 @@
 
 		// Remove content when field deleted
 		function removeNonexistantKeys() {
-			if(local_content[$locale]) {
-				Object.keys(local_content[$locale]).forEach((key) => {
-					if (!find(fields, ['key', key])) {
-						Object.keys(local_content).forEach((loc) => {
-							delete updated_local_content[loc][key]
-						})
-					}
-				})
-				refresh_preview()
+			for (const values of Object.values(updated_local_content)) {
+				for (const key of Object.keys(values)) {
+					if (!find(fields, ['key', key])) delete values[key]
+				}
 			}
 		}
 
 		function addMissingKeys() {
 			fields.forEach((field) => {
-				if (local_content[$locale][field.key] === undefined) {
-					Object.keys(local_content).forEach((loc) => {
-						updated_local_content[loc][field.key] = getEmptyValue(field)
-					})
+				for (const values of Object.values(updated_local_content)) {
+					if (values[field.key] === undefined) values[field.key] = getEmptyValue(field)
 				}
 			})
 		}
@@ -167,21 +146,18 @@
 			if (!local_content[loc]) {
 				local_content = {
 					...local_content,
-					[loc]: local_content['en']
+					[loc]: get_locale_content(loc)
 				}
 			}
 		})
 	}
 
 	function save_local_content() {
-		// TODO
-		// save field value to all locales where block is used
-		// when block gets added to page, add static value as content to locale
 		local_content = {
 			...local_content,
 			[$locale]: {
 				...local_content[$locale],
-				..._chain(fields).keyBy('key').mapValues('value').value()
+				...cloneDeep(_chain(fields).keyBy('key').mapValues('value').value())
 			}
 		}
 	}
@@ -265,42 +241,18 @@
 		}
 
 		if (!disable_save) {
-			// parse content - static content gets saved to symbol, dynamic content gets saved to instance
-			const updated_symbol_content = symbol.content
-			const updated_section_content = {}
-
-			Object.entries(local_content).forEach(([language_key, language_content]) => {
-				if(language_content) {
-					Object.entries(language_content).forEach(([field_key, field_value]) => {
-						const matching_field = fields.find((field) => field.key === field_key)
-						if (matching_field.is_static) {
-							updated_symbol_content[language_key] = {
-								...updated_symbol_content[language_key],
-								[field_key]: field_value
-							}
-						} else {
-							updated_section_content[language_key] = {
-								...updated_section_content[language_key],
-								[field_key]: field_value
-							}
-						}
-					})
-				}
-			})
-
-			// code & fields gets saved to symbol
-			actions.symbols.update(symbol.id, {
-				code: local_code,
-				content: updated_symbol_content,
-				fields: fields.map((field) => {
-					delete field.value
-					return field
-				})
-			})
-
-			// non-static content gets saved to section
-			actions.update_section_content(component, updated_section_content)
-
+			disable_save = true
+			try {
+				await actions.update_section_content(component, local_content, $userRole === 'DEV' ? {
+					code: local_code,
+					fields: fields.map(({ value, ...field }) => field)
+				} : {}, symbol)
+			} catch (error) {
+				window.alert(error.message)
+				return
+			} finally {
+				disable_save = false
+			}
 			header.button.onclick()
 		}
 	}

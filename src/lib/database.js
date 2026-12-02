@@ -13,8 +13,8 @@ export function database_unsubscribe() {
  * @param {{
  *  table: string,
  *  action: string,
- *  [id]: string,
- *  [data]: object,
+ *  id?: string,
+ *  data?: object,
  * }} payload - The data that changed
  */
 export async function dataChanged(payload) {

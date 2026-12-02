@@ -41,6 +41,7 @@ export function createStack(current) {
 			if (index > 1) index -= 1;
 			return update();
 		},
+		peekRedo: () => stack[index],
 		redo: () => {
 			if (index < stack.length) index += 1;
 			return update();
