@@ -1,4 +1,5 @@
 import { EditorView } from "@codemirror/view"
+import type { Extension } from "@codemirror/state"
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language"
 import { tags as t } from "@lezer/highlight"
 
@@ -167,12 +168,6 @@ export const oneDarkHighlightStyle = HighlightStyle.define([
     color: invalid
   },
 ])
-
-// workaround for introduced bug 
-// https://discuss.codemirror.net/t/highlighting-that-seems-ignored-in-cm6/4320/17
-const fn0 = oneDarkHighlightStyle.style;
-// noinspection JSConstantReassignment
-oneDarkHighlightStyle.style = tags => fn0(tags || [])
 
 export const ThemeHighlighting = syntaxHighlighting(oneDarkHighlightStyle)
 

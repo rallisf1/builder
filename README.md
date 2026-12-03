@@ -1,1 +1,3 @@
-This repo contains the builder for Primo. If you're working on Primo, you'll need to clone both this and the main repo and link this one. Futher instructions coming soon.
+This repository contains the Svelte 5 editor package used by Primo v2. Check out the matching Primo repository next to it as `../primo`.
+
+Use Node 24 and npm. Run `npm ci`, then `npm run package` to build the package consumed by Primo. Run `npm run build` to build the standalone editor and package together.

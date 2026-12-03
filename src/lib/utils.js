@@ -1,4 +1,4 @@
-import _, { chain as _chain, capitalize as _capitalize } from "lodash-es";
+import _, { capitalize as _capitalize } from "lodash-es";
 import { processors } from './component'
 
 const componentsCache = new Map();
@@ -26,13 +26,13 @@ export async function processCode({ component, buildStatic = true, format = 'esm
   }
 
   const res = await processors.html({
-    component: {
+    component: Array.isArray(component) ? component : {
       ...component,
       css
     }, buildStatic, format, locale, hydrated
   })
 
-  componentsCache.set(cacheKey, res)
+  if (!res.error) componentsCache.set(cacheKey, res)
 
   return res
 }
@@ -67,34 +67,7 @@ export function wrapInStyleTags(css, id) {
   return `<style type="text/css" ${id ? `id = "${id}"` : ""}>${css}</style>`;
 }
 
-export function getEmptyValue(field) {
-  if (field.default) return field.default
-  if (field.type === 'repeater') return []
-  else if (field.type === 'group') return getGroupValue(field)
-  else if (field.type === 'image') return {
-    url: '',
-    src: '',
-    alt: '',
-    size: null
-  }
-  else if (field.type === 'text') return ''
-  else if (field.type === 'markdown') return { html: '', markdown: '' }
-  else if (field.type === 'link') return {
-    label: '',
-    url: ''
-  }
-  else if (field.type === 'url') return ''
-  else if (field.type === 'select') return ''
-  else if (field.type === 'switch') return true
-  else {
-    console.warn('No placeholder set for field type', field.type)
-    return ''
-  }
-
-  function getGroupValue(field) {
-    return _chain(field.fields).keyBy('key').mapValues((field) => getEmptyValue(field)).value()
-  }
-}
+export { getEmptyValue } from './field-content.js'
 
 let converter, showdown, showdown_highlight
 export async function convert_html_to_markdown(html) {

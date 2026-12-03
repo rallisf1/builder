@@ -8,7 +8,7 @@
 	import { slide, fade } from 'svelte/transition'
 	import { iframePreview } from './misc'
 	import { locale, highlightedElement } from '../../stores/app/misc'
-	import JSONTree from 'svelte-json-tree'
+	import JsonTree from './JsonTree.svelte'
 	import Icon from '@iconify/svelte'
 	import { content_editable } from '$lib/utilities'
 
@@ -175,7 +175,7 @@
 		<div class="logs" transition:slide>
 			<div class="log">
 				{#if typeof consoleLog === 'object'}
-					<JSONTree value={consoleLog} />
+					<JsonTree value={consoleLog} />
 				{:else}
 					<pre>{@html consoleLog}</pre>
 				{/if}

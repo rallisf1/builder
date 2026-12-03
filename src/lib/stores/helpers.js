@@ -1,4 +1,4 @@
-import { find as _find, chain as _chain, flattenDeep as _flattenDeep } from 'lodash-es'
+import { find as _find, flattenDeep as _flattenDeep } from 'lodash-es'
 import _ from 'lodash-es'
 import { get } from 'svelte/store'
 import { processors } from '../component.js'
@@ -8,7 +8,9 @@ import symbols from './data/symbols.js'
 import pages from './data/pages.js'
 import activePage from './app/activePage.js'
 import { locale } from './app/misc.js'
-import { processCSS, getEmptyValue } from '../utils.js'
+import { processCSS } from '../utils.js'
+import { get_content_with_static } from '../field-content.js'
+export { get_content_with_static }
 
 export function getSymbolUseInfo(symbolID) {
 	const info = { pages: [], frequency: 0 }
@@ -156,47 +158,6 @@ export async function buildStaticPage({
 			)
 			.join('\n')
 	}
-}
-
-// Include static content alongside the component's content
-/**
- * @param {{
- *  component?: import('$lib').Section
- *  symbol?: import('$lib').Symbol
- *  loc?: string
- * }} details
- * @returns {import('$lib').Content}
- * */
-export function get_content_with_static({ component, symbol, loc }) {
-	if (!symbol) return { en: {} }
-	const content = _chain(symbol.fields)
-		.map((field) => {
-			const field_value = component.content?.[loc]?.[field.key]
-			// if field is static, use value from symbol content
-			if (field.is_static) {
-				const symbol_value = symbol.content?.[loc]?.[field.key]
-				return {
-					key: field.key,
-					value: symbol_value
-				}
-			} else if (field_value !== undefined) {
-				return {
-					key: field.key,
-					value: field_value
-				}
-			} else {
-				const default_content = symbol.content?.[loc]?.[field.key]
-				return {
-					key: field.key,
-					value: default_content || getEmptyValue(field)
-				}
-			}
-		})
-		.keyBy('key')
-		.mapValues('value')
-		.value()
-
-	return _.cloneDeep(content)
 }
 
 export function getPageData({ page = get(activePage), site = get(activeSite), loc = get(locale) }) {

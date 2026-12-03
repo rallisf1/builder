@@ -1,17 +1,7 @@
 <script context="module">
 	const scrollPositions = new Map()
 
-	let libraries
-	if (!import.meta.env.SSR) fetch_dev_libraries()
-
-	async function fetch_dev_libraries() {
-		libraries = {
-			prettier: await import('prettier'),
-			prettier_css: (await import('prettier/esm/parser-postcss')).default,
-			prettier_babel: (await import('prettier/esm/parser-babel')).default,
-			prettier_svelte: (await import('../../libraries/prettier/prettier-svelte')).default
-		}
-	}
+	let formattingLibraries
 </script>
 
 <script>
@@ -160,18 +150,25 @@
 	async function format_code(code, { mode, position }) {
 		let formatted
 		try {
+			formattingLibraries ??= Promise.all([
+				import('prettier/standalone'),
+				import('prettier/plugins/postcss'),
+				import('prettier/plugins/babel'),
+				import('prettier/plugins/estree'),
+				import('prettier-plugin-svelte/browser')
+			])
+			const [prettier, ...plugins] = await formattingLibraries
 			if (mode === 'javascript') {
 				mode = 'babel'
 			} else if (mode === 'html') {
 				mode = 'svelte'
 			}
 
-			formatted = libraries.prettier.formatWithCursor(code, {
+			formatted = await prettier.formatWithCursor(code, {
 				parser: mode,
 				bracketSameLine: true,
 				cursorOffset: position,
-				plugins: [libraries.prettier_svelte, libraries.prettier_css, libraries.prettier_babel]
-				// plugins: [svelte]
+				plugins: plugins.map((plugin) => plugin.default ?? plugin)
 			})
 		} catch (e) {
 			console.warn(e)
