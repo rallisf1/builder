@@ -2,9 +2,11 @@ import { compile, VERSION } from 'svelte/compiler'
 import { exports as resolveExports } from 'resolve.exports'
 import commonjs from './commonjs.js'
 export { get_content_with_static } from '../field-content.js'
+export { buildPage, buildSite } from './site-build.js'
 
 export const npmOrigin = 'https://cdn.jsdelivr.net'
 const npmRoot = npmOrigin + '/npm/'
+const sveltePackage = npmRoot + `svelte@${VERSION}/`
 const moduleId = (index) => `primo:Block${index}.svelte`
 
 export function componentProps(component) {
@@ -33,8 +35,13 @@ export async function compileBlocks({ component, buildStatic = true, hydrated = 
   plugins = []
 }) {
   const sources = new Map()
+  const scopes = new Map()
   const parts = Array.isArray(component) ? component : [component]
-  parts.forEach((part, index) => sources.set(moduleId(index), componentSource(part)))
+  parts.forEach((part, index) => {
+    const id = moduleId(index)
+    sources.set(id, componentSource(part))
+    scopes.set(id, part.scope)
+  })
 
   const root = Array.isArray(component) ? 'primo:Page.svelte' : moduleId(0)
   if (Array.isArray(component)) {
@@ -88,7 +95,10 @@ export async function compileBlocks({ component, buildStatic = true, hydrated = 
         async resolveId(id, importer) {
           if (id === entry || sources.has(id)) return id
           if (id === 'esm-env') return 'primo:environment.js'
-          const sveltePackage = npmRoot + `svelte@${VERSION}/`
+          // svelte-scrollto 0.2 imports three helpers removed from Svelte's legacy internal entry point.
+          if (id === 'svelte/internal' && /^https:\/\/cdn\.jsdelivr\.net\/npm\/svelte-scrollto(?:@0\.2\.0)?\/src\/index\.js$/.test(importer || '')) {
+            return 'primo:scrollto-runtime.js'
+          }
           if (importer?.startsWith(sveltePackage)) {
             if (id === '#client/constants') return sveltePackage + 'src/internal/client/constants.js'
             if (id === 'node:async_hooks') return allowRemoteUrls
@@ -125,6 +135,12 @@ export async function compileBlocks({ component, buildStatic = true, hydrated = 
           if (id === 'primo:environment.js') {
             return `export const BROWSER = ${!server}; export const DEV = false; export const NODE = false;`
           }
+          if (id === 'primo:scrollto-runtime.js') {
+            return `export { noop } from '${sveltePackage}src/internal/shared/utils.js';
+              export { loop } from '${sveltePackage}src/internal/client/loop.js';
+              import { raf } from '${sveltePackage}src/internal/client/timing.js';
+              export const now = raf.now;`
+          }
           if (id === 'primo:async-context.js') return `export class AsyncLocalStorage {
             async run(value, fn) { this.value = value; try { return await fn(); } finally { this.value = undefined; } }
             getStore() { return this.value; }
@@ -136,7 +152,13 @@ export async function compileBlocks({ component, buildStatic = true, hydrated = 
         },
         transform(source, id) {
           if (!id.endsWith('.svelte')) return
-          const result = compile(source, { filename: id.replace('primo:', ''), generate, css: 'external' })
+          const filename = id.replace('primo:', '')
+          const options = { filename, generate, css: 'external' }
+          if (scopes.has(id)) {
+            const scope = scopes.get(id) ?? filename
+            options.cssHash = ({ css, hash }) => 'svelte-' + hash(JSON.stringify([scope, css]))
+          }
+          const result = compile(source, options)
           if (result.css?.code) styles.set(id, result.css.code)
           return result.js.code
         }

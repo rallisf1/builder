@@ -126,7 +126,10 @@
 			js = raw_code.js
 			const request = ++compileRequest
 			try {
-				const res = await processCode({ component: { ...raw_code, data: component_data }, buildStatic: false })
+				const res = await processCode({
+					component: { ...raw_code, scope: block.id, data: component_data },
+					buildStatic: false
+				})
 				if (request !== compileRequest) return
 				if (res.error) throw new Error(res.error)
 				if (!res.js) return

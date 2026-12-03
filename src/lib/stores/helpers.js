@@ -10,6 +10,7 @@ import activePage from './app/activePage.js'
 import { locale } from './app/misc.js'
 import { processCSS } from '../utils.js'
 import { get_content_with_static } from '../field-content.js'
+import { blockModulePath } from '../compiler/site-build.js'
 export { get_content_with_static }
 
 export function getSymbolUseInfo(symbolID) {
@@ -87,6 +88,7 @@ export async function buildStaticPage({
           </div>`,
 					js,
 					css,
+					scope: postcss ? section.id : undefined,
 					data
 				}
 			})
@@ -130,11 +132,8 @@ export async function buildStaticPage({
 	// fetch module to hydrate component, include hydration data
 	function fetch_modules(symbols) {
 		return symbols
-			.map(
-				(symbol) => `
-      import('/_symbols/${symbol.id}.js')
-      .then(({default:App}) => {
-        ${page_sections
+			.flatMap(
+				(symbol) => page_sections
 					.filter((section) => section.symbol === symbol.id)
 					.map((section) => {
 						const section_id = section.id.split('-')[0]
@@ -144,17 +143,17 @@ export async function buildStaticPage({
 							loc: locale
 						})
 						return `
+          import(${JSON.stringify('/' + blockModulePath(symbol, section))})
+          .then(({default:App}) => {
             new App({
-              target: document.querySelector('#section-${section_id}'),
+              target: document.getElementById(${JSON.stringify('section-' + section_id)}),
               hydrate: true,
               props: ${JSON.stringify(instance_content)}
             })
+          })
+          .catch(e => console.error(e))
           `
 					})
-					.join('\n')}
-      })
-      .catch(e => console.error(e))
-    `
 			)
 			.join('\n')
 	}

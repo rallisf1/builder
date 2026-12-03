@@ -9,10 +9,11 @@ export async function processCode({ component, buildStatic = true, format = 'esm
   }
 
   const cacheKey = ignoreCachedData ? JSON.stringify({
-    component: Array.isArray(component) ? component.map(c => ({ html: c.html, css: c.css, head: c.head })) : {
+    component: Array.isArray(component) ? component.map(c => ({ html: c.html, css: c.css, head: c.head, scope: c.scope })) : {
       head: component.head,
       html: component.html,
-      css: component.css
+      css: component.css,
+      scope: component.scope
     },
   }) : JSON.stringify({
     component,
