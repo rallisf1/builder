@@ -49,6 +49,9 @@ export async function storageChanged(payload) {
 let realtime_listener = () => {}
 export function realtime_subscribe(fn) {
   realtime_listener = fn
+  return () => {
+    if (realtime_listener === fn) realtime_listener = () => {}
+  }
 }
 export async function realtimeChanged(payload) {
   return await realtime_listener(payload)

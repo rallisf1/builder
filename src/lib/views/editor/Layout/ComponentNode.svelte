@@ -47,7 +47,7 @@
 	let html = ''
 	let css = ''
 	let js = ''
-	$: node && compile_component_code(symbol.code)
+	$: node && compile_component_code(symbol?.code)
 
 	async function save_edited_value(key, value) {
 		const draft = _.set(_.cloneDeep(local_component_data), key, value)
@@ -111,35 +111,39 @@
 	}
 
 	let error = ''
+	let compileRequest = 0
 	async function compile_component_code(raw_code) {
+		if (!raw_code) {
+			compileRequest++
+			error = 'The block definition is missing.'
+			return
+		}
 		// workaround for this function re-running anytime something changes on the page
 		// (as opposed to when the code actually changes)
 		if (html !== raw_code.html || css !== raw_code.css || js !== raw_code.js) {
 			html = raw_code.html
 			css = raw_code.css
 			js = raw_code.js
-			const res = await processCode({
-				component: {
-					...raw_code,
-					data: component_data
-				},
-				buildStatic: false
-			})
-			if (res.error) {
-				error = res.error
-			} else if (res.js) {
-				error = ''
-				if (component) component.$destroy()
-				const blob = new Blob([res.js], { type: 'text/javascript' })
-				const url = URL.createObjectURL(blob)
-
-				const { default: App } = await import(/* @vite-ignore */ url)
-				component = new App({
-					target: node,
-					props: component_data
-				})
-
-				make_content_editable()
+			const request = ++compileRequest
+			try {
+				const res = await processCode({ component: { ...raw_code, data: component_data }, buildStatic: false })
+				if (request !== compileRequest) return
+				if (res.error) throw new Error(res.error)
+				if (!res.js) return
+				const url = URL.createObjectURL(new Blob([res.js], { type: 'text/javascript' }))
+				try {
+					const { default: App } = await import(/* @vite-ignore */ url)
+					if (request !== compileRequest) return
+					component?.$destroy()
+					component = null
+					component = new App({ target: node, props: component_data })
+					error = ''
+					await make_content_editable()
+				} finally {
+					URL.revokeObjectURL(url)
+				}
+			} catch (failure) {
+				if (request === compileRequest) error = failure.message
 			}
 		}
 	}
@@ -438,6 +442,8 @@
 	}
 
 	onDestroy(() => {
+		compileRequest++
+		component?.$destroy()
 		mutation_observer?.disconnect()
 		resize_observer?.disconnect()
 	})
@@ -490,10 +496,6 @@
 		resize_observer.observe(node)
 	}
 
-	$: if (error) {
-		dispatch('mount')
-	}
-
 	$: if (browser && node) {
 		node.closest('#page').addEventListener('scroll', on_page_scroll)
 		node.closest('body').addEventListener('mouseover', (e) => {
@@ -531,9 +533,7 @@
 
 <div class="node" bind:this={node} />
 {#if error}
-	<pre>
-    {@html error}
-  </pre>
+	<pre>{error}</pre>
 {/if}
 
 <div class="menu floating-menu primo-reset" bind:this={floatingMenu}>

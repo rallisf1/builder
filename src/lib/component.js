@@ -1,51 +1,34 @@
 const compilers = {}
+const waiting = { html: new Set(), css: new Set() }
 
-let checked = 0
+async function process(language, raw) {
+  if (!compilers[language]) {
+    const registered = await new Promise((resolve) => {
+      function ready() {
+        clearTimeout(timeout)
+        resolve(true)
+      }
+      const timeout = setTimeout(() => {
+        waiting[language].delete(ready)
+        resolve(false)
+      }, 10_000)
+      waiting[language].add(ready)
+    })
+    if (!registered) return { error: 'The preview compiler did not start.' }
+  }
+  return compilers[language](raw)
+}
 
 export const processors = {
-  html: async (raw, data) => {
-    return await new Promise((resolve) => {
-      checkIfRegistered()
-      async function checkIfRegistered() {
-        const compiler = compilers['html']
-        if (compiler) {
-          const res = await compiler(raw)
-          resolve(res)
-        } else {
-          checked++
-          if (checked < 100) {
-            setTimeout(checkIfRegistered, 100)
-          }
-        }
-      }
-    })
-  },
-  css: async (raw, data) => {
-    return await new Promise((resolve) => {
-      checkIfRegistered()
-      async function checkIfRegistered() {
-        const compiler = compilers['css']
-        if (compiler) {
-          const res = await compiler(raw)
-          resolve(res)
-        } else {
-          checked++
-          if (checked < 100) {
-            setTimeout(checkIfRegistered, 100)
-          }
-        }
-      }
-    })
-  },
-  js: async (raw, options) => {
-    const final = raw
-    return final
-  }
+  html: (raw) => process('html', raw),
+  css: (raw) => process('css', raw),
+  js: async (raw) => raw
 }
 
 export function registerProcessors(fns) {
-  for (const [lang, processor] of Object.entries(fns)) {
-    compilers[lang] = processor
-    // processors[lang] = processor
+  for (const [language, compiler] of Object.entries(fns)) {
+    compilers[language] = compiler
+    for (const notify of waiting[language] || []) notify()
+    waiting[language]?.clear()
   }
 }

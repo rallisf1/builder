@@ -22,7 +22,7 @@ function componentSource({ html = '', css = '', js = '', data = {} }) {
 
 async function fetchModule(address) {
   const response = await fetch(address)
-  if (!response.ok) throw new Error(`Could not load ${address} (${response.status})`)
+  if (!response.ok) throw Object.assign(new Error(`Could not load ${address} (${response.status})`), { status: response.status })
   return response.text()
 }
 
@@ -61,6 +61,22 @@ export async function compileBlocks({ component, buildStatic = true, hydrated = 
       return modules.get(address)
     }
 
+    async function resolveRelative(address) {
+      if (address.pathname.split('/').at(-1).includes('.')) return address.href
+      const path = address.pathname
+      for (const suffix of ['', '.mjs', '.js', '/index.js']) {
+        address.pathname = path + suffix
+        try {
+          await load(address.href)
+          return address.href
+        } catch (error) {
+          if (error.status !== 404 && error.code !== 'ENOENT') throw error
+        }
+      }
+      address.pathname = path
+      return address.href
+    }
+
     const build = await rollup({
       input: entry,
       onwarn(warning, report) {
@@ -81,7 +97,7 @@ export async function compileBlocks({ component, buildStatic = true, hydrated = 
           }
           if (id.startsWith('.') && /^https?:/.test(importer || '')) {
             const address = new URL(id, importer)
-            if (allowRemoteUrls || address.origin === npmOrigin) return address.href
+            if (allowRemoteUrls || address.origin === npmOrigin) return resolveRelative(address)
             throw new Error('Package imports must use the configured npm registry')
           }
           if (/^https?:/.test(id)) {
@@ -91,6 +107,10 @@ export async function compileBlocks({ component, buildStatic = true, hydrated = 
           const match = /^((?:@[a-z\d_.-]+\/)?[a-z\d_.-]+)(?:@([a-z\d_.-]+))?(?:\/([\w./-]+))?$/i.exec(id)
           if (!match || match[3]?.split('/').includes('..')) throw new Error(`Unsupported import "${id}"`)
           const [, name, version, path] = match
+          // Primo v2 exports commonly used this file from Iconify's Svelte 2 package.
+          if (name === '@iconify/svelte' && !version && path === 'dist/Icon.svelte') {
+            return npmRoot + '@iconify/svelte@2.2.1/dist/Icon.svelte'
+          }
           const address = npmRoot + (name === 'svelte' ? `svelte@${VERSION}` : name + (version ? '@' + version : ''))
           const pkg = JSON.parse(await load(address + '/package.json'))
           const subpath = path ? './' + path : '.'

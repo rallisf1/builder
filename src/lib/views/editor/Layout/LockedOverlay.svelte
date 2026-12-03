@@ -7,7 +7,7 @@
 
 <div class="locked-overlay primo-reset" transition:fade={{ duration: 200 }}>
 	<Icon icon="carbon:locked" />
-	<span>Being edited by {locked.user}</span>
+	<span>Being edited by {locked.user || 'another editor'}</span>
 </div>
 
 <style lang="postcss">

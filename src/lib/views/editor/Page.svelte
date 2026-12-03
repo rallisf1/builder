@@ -7,9 +7,7 @@
 	import BlockToolbar from './Layout/BlockToolbar.svelte'
 	import LockedOverlay from './Layout/LockedOverlay.svelte'
 	import { dndzone, SHADOW_ITEM_MARKER_PROPERTY_NAME } from 'svelte-dnd-action'
-	import { afterNavigate } from '$app/navigation'
 	import { isEqual, cloneDeep } from 'lodash-es'
-	import Spinner from '../../ui/misc/Spinner.svelte'
 	import { code as siteCode } from '../../stores/data/site'
 	import { locale, writingDirection, locked_blocks, showingIDE } from '../../stores/app/misc'
 	import { active_page } from '../../stores/actions'
@@ -94,20 +92,7 @@
 		// html_below = !below.error ? below.html : ''
 	}
 
-	// Fade in page when all components mounted
-	let page_mounted = false
 	$: page_is_empty = $sections.length === 0
-
-	// detect when all sections are mounted
-	let sections_mounted = 0
-	$: if (sections_mounted === $sections.length && sections_mounted !== 0) {
-		page_mounted = true
-	}
-
-	afterNavigate(() => {
-		page_mounted = false
-		sections_mounted = 0
-	})
 
 	async function lock_block(block_id) {
 		realtimeChanged({
@@ -266,13 +251,6 @@
 	}
 </script>
 
-<!-- Loading Spinner -->
-{#if !page_mounted && $sections.length > 0}
-	<div class="spinner-container" out:fade={{ duration: 200 }}>
-		<Spinner />
-	</div>
-{/if}
-
 <!-- Block Buttons -->
 {#if showing_block_toolbar}
 	<BlockToolbar
@@ -314,7 +292,6 @@
 <div
 	id="page"
 	bind:this={page_el}
-	class:fadein={page_mounted}
 	lang={$locale}
 	dir={$writingDirection}
 	use:dndzone={{
@@ -329,12 +306,12 @@
 	{#each draggable_sections as block (block.id)}
 		<!-- svelte-ignore a11y-no-static-element-interactions -->
 		<!-- svelte-ignore a11y-mouse-events-have-key-events -->
-		{@const locked = $locked_blocks.includes(block.id)}
+		{@const locked = $locked_blocks.find((entry) => entry.block_id === block.id)}
 		<div
 			in:fade={{ duration: 100 }}
 			class="section"
 			id="section-{block.id.split('-')[0]}"
-			class:locked
+			class:locked={Boolean(locked)}
 			data-block={block.symbol}
 			on:mousemove={() => {
 				if (!moving && !showing_block_toolbar) {
@@ -370,7 +347,6 @@
 					{block}
 					on:lock={() => lock_block(block.id)}
 					on:unlock={() => unlock_block(block.id)}
-					on:mount={() => sections_mounted++}
 					on:resize={() => {
 						if (showing_block_toolbar) {
 							position_block_toolbar()
@@ -389,30 +365,10 @@
 {/if}
 
 <style lang="postcss">
-	.spinner-container {
-		position: absolute;
-		top: 0;
-		left: 0;
-		right: 0;
-		height: 100vh;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		z-index: 5;
-		pointer-events: none;
-
-		--Spinner-color: var(--primo-color-brand);
-		--Spinner-color-opaque: rgba(248, 68, 73, 0.2);
-	}
 	#page {
-		transition: 0.2s opacity;
-		opacity: 0;
 		border-top: 0;
 		height: calc(100vh - 54px);
 		overflow: auto;
-	}
-	#page.fadein {
-		opacity: 1;
 	}
 	.empty-state {
 		position: absolute;

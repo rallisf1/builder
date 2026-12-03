@@ -1,13 +1,11 @@
 <script>
-	import axios from 'axios'
 	import { createEventDispatcher, getContext } from 'svelte'
-	import _ from 'lodash-es'
 	import Icon from '@iconify/svelte'
 	import modal from '$lib/stores/app/modal'
 	import { showingIDE, userRole } from '$lib/stores/app/misc'
 	import MenuPopup from '$lib/components/MenuPopup.svelte'
 	import IconButton from '$lib/components/IconButton.svelte'
-	import { processCSS, wrapInStyleTags } from '$lib/utils'
+	import { processCode } from '$lib/utils'
 	import { code as siteCode } from '$lib/stores/data/site'
 	import { code as pageCode } from '$lib/stores/app/activePage'
 	import { locale } from '$lib/stores/app/misc'
@@ -97,38 +95,25 @@
 	let height = 0
 
 	let componentCode
-	let cachedSymbol = {}
 	let component_error
-	$: browser && compile_component_code(symbol, $locale)
-	async function compile_component_code(symbol, language) {
-		if (
-			_.isEqual(cachedSymbol.code, symbol.code) &&
-			_.isEqual(cachedSymbol.content, symbol.content)
-		) {
-			return
-		}
-		const res = await axios
-			.post(`/api/render`, {
-				id: symbol.id,
-				code: {
-					html: symbol.code.html,
-					css: $siteCode.css + $pageCode.css + symbol.code.css,
-					js: symbol.code.js
+	let previewRequest = 0
+	$: if (browser) compile_component_code(symbol, $locale, $siteCode.css + $pageCode.css)
+	async function compile_component_code(symbol, language, parentCSS) {
+		const request = ++previewRequest
+		try {
+			const result = await processCode({
+				component: {
+					...symbol.code,
+					css: parentCSS + (symbol.code.css || ''),
+					data: symbol.content?.[language] || symbol.content?.en || {}
 				},
-				content: symbol.content
+				hydrated: false
 			})
-			.catch((e) => console.error(e))
-		if (res?.data?.error) {
-			console.log({ res })
-			component_error = res.data.error
-		} else if (res?.data) {
-			const updated_componentCode = res.data
-			if (!_.isEqual(componentCode, updated_componentCode)) {
-				componentCode = updated_componentCode
-				cachedSymbol = _.cloneDeep({ code: symbol.code, content: symbol.content })
-			}
-
-			component_error = null
+			if (request !== previewRequest) return
+			component_error = result.error
+			componentCode = result.error ? undefined : result
+		} catch (error) {
+			if (request === previewRequest) component_error = error.message
 		}
 	}
 </script>
@@ -207,8 +192,9 @@
 	<!-- svelte-ignore a11y-no-static-element-interactions -->
 	<div class="symbol" on:mousedown on:mouseup>
 		{#if component_error}
-			<div class="error">
+			<div class="error" title={component_error}>
 				<Icon icon="bxs:error" />
+				<span>Preview unavailable</span>
 			</div>
 		{:else}
 			{#key componentCode}
