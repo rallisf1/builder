@@ -1,16 +1,5 @@
 /**
- * @typedef {Object} File
- * @property {string} data - The data content of the file.
- * @property {string} file - The name of the file.
- * @property {number} size - The size of the file in bytes.
- */
-
-/**
- * @typedef {Object} DeploymentPayload
- * @property {Array<File>} files - Array containing files to be deployed.
- * @property {string} site_id - The unique identifier for the site where the files will be deployed.
- * @property {string} repo_name - The name of the repository where the files will be stored.
- * @property {'github' | 'gitlab'} provider
+ * @typedef {{ site_id: string, mode: 'zip' } | { site_id: string, mode?: never, repo_name: string, provider: 'github' | 'gitlab' }} DeploymentPayload
  */
 
 /**
@@ -20,7 +9,7 @@
  * @property {string} deploy_id - A unique identifier for the deployment.
  */
 
-let listener = () => {}
+let listener = null
 
 /**
  * Used externally to listen for deployments & perform the deployment.
@@ -29,7 +18,6 @@ let listener = () => {}
  * @param {function} fn - The function to be invoked during deployment.
  * @param {DeploymentPayload} fn.payload - The site bundle & destination repo.
  * @param {boolean} fn.create_new - Flag indicating whether a new repository should be created if it doesn't exist.
- * @returns {Promise<{DeploymentResponse}>} - A Promise that resolves to an object containing details of the deployment.
  */
 export function deploy_subscribe(fn) {
 	listener = fn
@@ -43,9 +31,9 @@ export function deploy_unsubscribe() {
  * Used internally to deploy the site
  * @param {DeploymentPayload} payload - The site bundle & destination repo
  * @param {boolean} create_new - Flag indicating whether a new repository should be created if it doesn't exist.
- * @returns {Promise<DeploymentResponse>}
+ * @returns {Promise<DeploymentResponse | Blob>}
  */
 export async function deploy(payload, create_new) {
-	// When data changes, notify the listener
+	if (!listener) throw new Error('Deployment is unavailable')
 	return await listener(payload, create_new)
 }

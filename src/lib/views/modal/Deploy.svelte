@@ -1,9 +1,3 @@
-<script context="module">
-	let JSZip, saveFile
-	import('jszip').then((module) => (JSZip = module.default))
-	import('file-saver').then((module) => (saveFile = module.saveAs))
-</script>
-
 <script>
 	import axios from 'axios'
 	import Icon from '@iconify/svelte'
@@ -16,9 +10,7 @@
 	import Spinner from '$lib/ui/Spinner.svelte'
 	import DropdownButton from '$lib/ui/DropdownButton.svelte'
 	import site, { active_deployment } from '$lib/stores/data/site'
-	import pages from '$lib/stores/data/pages'
-	import symbols from '$lib/stores/data/symbols'
-	import { push_site, build_site_bundle } from './Deploy'
+	import { deploy } from '$lib/deploy'
 	import PrimaryButton from '$lib/ui/PrimaryButton.svelte'
 	import { dataChanged } from '$lib/database'
 
@@ -29,58 +21,31 @@
 	}
 
 	let fetched_git_account = false
-
-	let github_account = $site.active_deployment?.repo?.owner
-	if (!github_account) {
-		axios
-			.get(`/api/deploy/user?provider=github`)
-			.then(({ data }) => {
-				if (data) {
-					github_account = data
-					fetched_git_account = true
-				}
-			})
-			.catch((e) => {
-				console.error({ e })
-				fetched_git_account = true
-			})
-	} else {
+	let github_account
+	let gitlab_account
+	let deployment_error = ''
+	const providerUser = (provider) => axios.get('/api/deploy/user', { params: { provider } })
+		.then(({ data }) => data).catch(() => null)
+	Promise.all([providerUser('github'), providerUser('gitlab')]).then(([github, gitlab]) => {
+		github_account = github
+		gitlab_account = gitlab
 		fetched_git_account = true
-	}
-
-	let gitlab_account = $site.active_deployment?.repo?.owner
-	if (!gitlab_account) {
-		axios
-			.get(`/api/deploy/user?provider=gitlab`)
-			.then(({ data }) => {
-				if (data) {
-					gitlab_account = data
-					fetched_git_account = true
-				}
-			})
-			.catch((e) => {
-				console.error({ e })
-				fetched_git_account = true
-			})
-	}
+	})
 
 	async function download_site() {
 		loading = true
-		const files = await build_site_bundle({ pages: $pages, symbols: $symbols })
-		if (!files) {
+		deployment_error = ''
+		try {
+			const [bundle, { saveAs }] = await Promise.all([
+				deploy({ site_id: $site.id, mode: 'zip' }),
+				import('file-saver')
+			])
+			saveAs(bundle, `${$site.name}.zip`)
+			modal.hide()
+		} catch (error) {
+			deployment_error = error.message
+		} finally {
 			loading = false
-			return
-		}
-		const bundle = await create_site_zip(files)
-		saveFile(bundle, `${$site.name}.zip`)
-		modal.hide()
-
-		async function create_site_zip(files) {
-			const zip = new JSZip()
-			files.forEach(({ path, content }) => {
-				zip.file(path, content)
-			})
-			return await zip.generateAsync({ type: 'blob' })
 		}
 	}
 
@@ -90,8 +55,15 @@
 	 * @returns {Promise<void>}
 	 */
 	async function connect_git(e, provider) {
-		const user_token = e.target[0]['value']
+		deployment_error = ''
+		try {
+			await save_provider(e.target[0]['value'], provider)
+		} catch (error) {
+			deployment_error = error.message
+		}
+	}
 
+	async function save_provider(user_token, provider) {
 		let user_data
 		if (provider === 'github') {
 			const res = await axios.get(`https://api.github.com/user`, {
@@ -108,13 +80,13 @@
 		}
 
 		if (user_data) {
-			stage = `DEPLOY--${provider}`
 			await dataChanged({
 				table: 'config',
 				action: 'upsert',
 				id: `${provider}_token`,
 				data: { id: `${provider}_token`, value: user_token, options: { user: user_data } }
 			})
+			stage = `DEPLOY--${provider}`
 		}
 	}
 
@@ -128,14 +100,16 @@
 	 */
 	async function deploy_to_repo({ name, provider, create_repo = false }) {
 		loading = true
-		const deployment = await push_site({ repo_name: name, provider }, create_repo)
-		if (deployment) {
+		deployment_error = ''
+		try {
+			const deployment = await deploy({ site_id: $site.id, repo_name: name, provider }, create_repo)
 			$active_deployment = deployment
 			stage = 'ACTIVE__DEPLOYED'
-		} else {
-			alert('Could not deploy to repo')
+		} catch (error) {
+			deployment_error = error.message
+		} finally {
+			loading = false
 		}
-		loading = false
 	}
 
 	async function get_repos(provider) {
@@ -176,6 +150,7 @@
 			<Icon icon="ic:baseline-close" />
 		</button>
 	</header>
+	{#if deployment_error}<p role="alert">{deployment_error}</p>{/if}
 	{#if stage === 'INITIAL'}
 		<div class="container">
 			<p class="description">
@@ -188,7 +163,7 @@
 				<a href="https://docs.primocms.org/publishing">deploy it from a Github repo.</a>
 			</p>
 			<div class="buttons">
-				<button class="primo-button" on:click={download_site}>
+				<button class="primo-button" on:click={download_site} disabled={loading}>
 					<Icon icon={loading ? 'eos-icons:loading' : 'ic:baseline-download'} />
 					<span>Download</span>
 				</button>
@@ -353,7 +328,7 @@
 					<form
 						on:submit|preventDefault={({ target }) => {
 							deploy_to_repo({
-								name: `${provider_user.username}/${target[0]['value']}`,
+								name: `${provider_user.username || provider_user.login}/${target[0]['value']}`,
 								create_repo: true,
 								provider
 							})
@@ -376,7 +351,7 @@
 			{/if}
 		</div>
 	{:else if stage.startsWith('ACTIVE')}
-		{@const provider = $active_deployment.repo.html_url ? 'github' : 'gitlab'}
+		{@const provider = $active_deployment.provider || ($active_deployment.repo.html_url ? 'github' : 'gitlab')}
 		<!-- temporary, set provider in active deployment later -->
 		<div class="repo-card">
 			<div>
