@@ -70,7 +70,7 @@
 	let fields = cloneDeep(symbol.fields)
 
 	// local copy of component content to modify & save
-	let local_content = cloneDeep(symbol.content)
+	let local_content = cloneDeep(symbol.content || {})
 
 	// component data for compiling
 	$: data = get_data($locale, local_content)

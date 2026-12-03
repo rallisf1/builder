@@ -81,7 +81,8 @@
 	function get_locale_content(loc) {
 		return Object.fromEntries(symbol.fields.map((field) => {
 			const source = field.is_static ? symbol.content : component.content
-			return [field.key, cloneDeep(source?.[loc]?.[field.key])]
+			const value = source?.[loc]?.[field.key]
+			return [field.key, cloneDeep(value === undefined ? symbol.content?.[loc]?.[field.key] : value)]
 		}))
 	}
 
