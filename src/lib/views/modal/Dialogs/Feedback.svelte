@@ -1,5 +1,5 @@
 <script>
-  import axios from 'axios'
+  import { fetchJSON } from '$lib/fetch-json'
   import {getContext} from 'svelte'
   import PrimaryButton from '../../../components/buttons/PrimaryButton.svelte'
 
@@ -23,17 +23,19 @@
   <main>
     <h1>Feedback</h1>
     <p>Let us know if something broke, if there's something you want to do that you can't do (yet), or even if you're just enjoying primo.</p>
-    <form bind:this={form} on:submit|preventDefault={() => {
-      var data = new window.FormData(form);
-      axios.post('https://formspree.io/f/xknywogb', data).then(res => {
-        console.log({res})
-        if (res.data?.ok) {
-          successful = true
-        }
-      })
-      .finally(() => {
+    <form bind:this={form} on:submit|preventDefault={async () => {
+      try {
+        const data = await fetchJSON('https://formspree.io/f/xknywogb', {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: new FormData(form),
+        })
+        successful = Boolean(data?.ok)
+      } catch {
+        successful = false
+      } finally {
         submitted = true
-      })
+      }
     }}>
       <label>
         <span>Message *</span>

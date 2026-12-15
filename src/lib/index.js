@@ -58,4 +58,6 @@ export {
 	getPageData,
 	get_content_with_static
 }
+export { createUUID } from './utilities.js'
+export { formatRelativeTime } from './relative-time.js'
 export default Primo

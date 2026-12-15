@@ -1,9 +1,31 @@
-import { customAlphabet } from 'nanoid/non-secure'
 import _ from 'lodash-es'
 
+const alphabet = 'abcdefghijklmnopqrstuvwxyz'
+
 export function createUniqueID(length = 5) {
-	const nanoid = customAlphabet('abcdefghijklmnopqrstuvwxyz', length)
-	return nanoid()
+	const bytes = new Uint8Array(32)
+	const limit = 256 - (256 % alphabet.length)
+	let id = ''
+	while (id.length < length) {
+		crypto.getRandomValues(bytes)
+		for (const byte of bytes) {
+			if (byte >= limit) continue
+			id += alphabet[byte % alphabet.length]
+			if (id.length === length) break
+		}
+	}
+	return id
+}
+
+export function createUUID() {
+	if (globalThis.crypto.randomUUID) return globalThis.crypto.randomUUID()
+
+	// randomUUID requires a secure context, while getRandomValues also works over HTTP.
+	const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+	bytes[6] = (bytes[6] & 0x0f) | 0x40
+	bytes[8] = (bytes[8] & 0x3f) | 0x80
+	const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+	return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
 }
 
 // https://stackoverflow.com/a/21071454

@@ -1,8 +1,7 @@
 <script>
 	import _, { cloneDeep, chain as _chain, isEqual } from 'lodash-es'
 	import { getContext } from 'svelte'
-	import autosize from 'autosize'
-	import Toggle from 'svelte-toggle'
+	import { autosize } from '$lib/autosize'
 	import { createEventDispatcher } from 'svelte'
 	const dispatch = createEventDispatcher()
 
@@ -124,11 +123,6 @@
 	// Auto-fill key when setting label
 	let key_edited = false
 
-	// autosize info textarea
-	let info_textarea
-	$: if (info_textarea) {
-		autosize(info_textarea)
-	}
 </script>
 
 <EditField
@@ -160,7 +154,7 @@
 		{/each}
 	</select>
 	<textarea
-		bind:this={info_textarea}
+		use:autosize={field.options.info || ''}
 		slot="main"
 		class="info"
 		value={field.options.info || ''}
@@ -230,17 +224,20 @@
 	</select>
 	<div slot="toggle">
 		{#if getContext('show_static_field')}
-			<Toggle
-				label="Static"
-				toggled={field.is_static}
-				on:toggle={({ detail }) => {
-					field.is_static = detail
-				}}
-			/>
+			<label class="static-switch">
+				<span>Static</span>
+				<input
+					type="checkbox"
+					role="switch"
+					checked={field.is_static}
+					on:change={({ currentTarget }) => {
+						field.is_static = currentTarget.checked
+						dispatchUpdate()
+					}}
+				/>
+			</label>
 		{/if}
 	</div>
-
-	<!-- <input type="checkbox" bind:checked={field.is_static} slot="static" /> -->
 
 	{#each field.fields as subfield, i (subfield.id)}
 		<svelte:self
@@ -276,6 +273,46 @@
 {/if}
 
 <style lang="postcss">
+	.static-switch {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		cursor: pointer;
+
+		input {
+			appearance: none;
+			width: 2rem;
+			height: 1.125rem;
+			border-radius: 1rem;
+			background: var(--color-gray-7);
+			cursor: pointer;
+
+			&::before {
+				content: '';
+				display: block;
+				margin: 0.1875rem;
+				width: 0.75rem;
+				height: 0.75rem;
+				border-radius: 50%;
+				background: var(--primo-color-white, white);
+				transition: transform 0.1s;
+			}
+
+			&:checked {
+				background: var(--primo-color-brand);
+			}
+
+			&:checked::before {
+				transform: translateX(0.875rem);
+			}
+
+			&:focus-visible {
+				outline: 2px solid currentColor;
+				outline-offset: 2px;
+			}
+		}
+	}
+
 	select[slot='hide'] {
 		background: transprarent;
 		border: 1px solid #333333;

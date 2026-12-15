@@ -1,5 +1,4 @@
-import { customAlphabet } from 'nanoid/non-secure'
-import { v4 as uuidv4 } from 'uuid'
+import { createUUID, createUniqueID } from './utilities.js'
 
 /**
  * Creates a new field object with default values.
@@ -23,7 +22,7 @@ export const Field = (field = {}) => ({
  * @returns {import('$lib').Symbol}
  */
 export const Symbol = (symbol) => ({
-	id: uuidv4(),
+	id: createUUID(),
 	name: 'New Block',
 	code: {
 		css: '',
@@ -45,7 +44,7 @@ export const Symbol = (symbol) => ({
  * @returns {import('$lib').Page}
  */
 export const Page = (page = {}) => ({
-	id: uuidv4(),
+	id: createUUID(),
 	url: '',
 	name: '',
 	code: {
@@ -72,7 +71,7 @@ export const Page = (page = {}) => ({
  * @returns {import('$lib').Site}
  */
 export const Site = ({ url, name } = { url: 'default', name: 'Default' }) => ({
-	id: uuidv4(),
+	id: createUUID(),
 	url,
 	name,
 	code: {
@@ -352,8 +351,3 @@ export const languages = [
 		name: 'Estonian'
 	}
 ]
-
-function createUniqueID(length = 5) {
-	const nanoid = customAlphabet('abcdefghijklmnopqrstuvwxyz', length)
-	return nanoid()
-}

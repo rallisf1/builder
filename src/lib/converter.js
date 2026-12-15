@@ -1,6 +1,5 @@
 import _ from 'lodash-es'
-import { v4 as uuidv4 } from 'uuid';
-import { createUniqueID } from "./utilities";
+import { createUUID, createUniqueID } from './utilities'
 import { getEmptyValue } from './utils.js'
 
 const Field = (field) => {
@@ -17,7 +16,7 @@ const Field = (field) => {
 /** @returns {import('$lib').Site_Data} */
 export function validate_site_structure_v2(site) {
 
-  const new_site_id = uuidv4()
+  const new_site_id = createUUID()
 
   // current site version -> replace IDs & return
   if (site.version === 2) {
@@ -25,7 +24,7 @@ export function validate_site_structure_v2(site) {
     const new_symbol_ids = new Map()
 
     const parent_pages = site.pages.filter(p => p.parent === null).map(page => {
-      const new_id = uuidv4()
+      const new_id = createUUID()
       new_page_ids.set(page.id, new_id)
       return ({
         ...page,
@@ -44,7 +43,7 @@ export function validate_site_structure_v2(site) {
       pages: [
         ...parent_pages,
         ...child_pages.map(page => {
-          const new_id = uuidv4()
+          const new_id = createUUID()
           new_page_ids.set(page.id, new_id)
           return ({
             ...page,
@@ -55,7 +54,7 @@ export function validate_site_structure_v2(site) {
         })
       ],
       symbols: site.symbols.map(s => {
-        const new_id = uuidv4()
+        const new_id = createUUID()
         new_symbol_ids.set(s.id, new_id)
         return ({
           ...s,
@@ -65,7 +64,7 @@ export function validate_site_structure_v2(site) {
       }),
       sections: site.sections.map(s => ({
         ...s,
-        id: uuidv4(),
+        id: createUUID(),
         symbol: new_symbol_ids.get(s.symbol),
         page: new_page_ids.get(s.page)
       })),
@@ -84,7 +83,7 @@ export function validate_site_structure_v2(site) {
     }, {})
 
     return {
-      id: uuidv4(),
+      id: createUUID(),
       site: new_site_id,
       name: symbol.name,
       code: symbol.code,
@@ -95,7 +94,7 @@ export function validate_site_structure_v2(site) {
   }
 
   const symbols = [...site.symbols.map(symbol => Symbol(symbol)), {
-    id: uuidv4(),
+    id: createUUID(),
     site: new_site_id,
     name: 'Content',
     code: {
@@ -190,7 +189,7 @@ export function validate_site_structure_v2(site) {
     }, {})
 
     return {
-      id: uuidv4(),
+      id: createUUID(),
       name: page.name,
       url: page.id,
       code: page.code,
@@ -229,7 +228,7 @@ export function validate_site_structure_v2(site) {
     }
 
     return ({
-      id: uuidv4(),
+      id: createUUID(),
       page: page.id,
       symbol: symbol.id,
       content,

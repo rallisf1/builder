@@ -11,7 +11,7 @@ import { timeline } from './data'
 import { buildStaticPage } from './helpers'
 import { dataChanged, storageChanged } from '$lib/database'
 import { swap_array_item_index } from '$lib/utilities'
-import { v4 as uuidv4 } from 'uuid'
+import { createUUID } from '../utilities'
 import { Page } from '../const'
 
 /**
@@ -190,7 +190,7 @@ export const active_page = {
 		console.log({ original_sections })
 
 		const new_section = {
-			id: uuidv4(),
+			id: createUUID(),
 			index: position,
 			page: get(activePageID),
 			content: symbol.content,
@@ -228,7 +228,7 @@ export const active_page = {
 		const original_sections = _.cloneDeep(get(stores.sections))
 
 		const new_symbol = {
-			id: uuidv4(),
+			id: createUUID(),
 			name: symbol.name,
 			index: position,
 			site: get(site).id,
@@ -246,7 +246,7 @@ export const active_page = {
 		}
 
 		const new_section = {
-			id: uuidv4(),
+			id: createUUID(),
 			index: position,
 			page: get(activePageID),
 			content: symbol.content,
@@ -358,7 +358,7 @@ export const active_page = {
 
 		const new_block = {
 			...block,
-			id: uuidv4()
+			id: createUUID()
 		}
 
 		const new_sections = [
@@ -443,7 +443,7 @@ export const pages = {
 			})
 			new_sections = res?.map((section) => ({
 				...section,
-				id: uuidv4(),
+				id: createUUID(),
 				page: new_page.id
 			}))
 		}

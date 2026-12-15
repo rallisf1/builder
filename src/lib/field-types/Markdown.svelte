@@ -1,7 +1,7 @@
 <script>
 	import { createEventDispatcher } from 'svelte'
 	const dispatch = createEventDispatcher()
-	import autosize from 'autosize'
+	import { autosize } from '$lib/autosize'
 	import { convert_markdown_to_html } from '$lib/utils'
 
 	export let field
@@ -22,12 +22,6 @@
 	$: value = field.value.markdown
 	$: parseContent(value)
 
-	let element
-
-	$: if (element) {
-		// grow textarea to size of content
-		autosize(element)
-	}
 
 	// easily delete default content
 	function selectAll({ target }) {
@@ -55,7 +49,7 @@
 		on:keydown={handleSave}
 		on:input={({ target }) => parseContent(target.value)}
 		{value}
-		bind:this={element}
+		use:autosize={value}
 	/>
 </label>
 

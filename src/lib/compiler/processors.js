@@ -1,14 +1,14 @@
-import PromiseWorker from 'promise-worker'
+import { workerClient } from './worker-client.js'
 import BlockWorker from './workers/worker.js?worker'
 import CssWorker from './workers/postcss.worker.js?worker'
 import { buildSite, componentProps } from './compile.js'
 
-const blocks = new PromiseWorker(new BlockWorker())
-const styles = new PromiseWorker(new CssWorker())
+const blocks = workerClient(() => new BlockWorker())
+const styles = workerClient(() => new CssWorker())
 
 export async function html({ component, buildStatic = true, format = 'esm', hydrated = false }) {
   try {
-    const output = await blocks.postMessage({ component, buildStatic, format, hydrated })
+    const output = await blocks({ component, buildStatic, format, hydrated })
     if (!buildStatic) return { js: output.dom }
     const url = URL.createObjectURL(new Blob([output.ssr], { type: 'text/javascript' }))
     try {
@@ -24,8 +24,12 @@ export async function html({ component, buildStatic = true, format = 'esm', hydr
 }
 
 export async function css(raw) {
-  const result = await styles.postMessage({ css: raw })
-  return result?.message ? { error: result.message } : { css: result }
+  try {
+    const result = await styles({ css: raw })
+    return result?.message ? { error: result.message } : { css: result }
+  } catch (error) {
+    return { error: error.message }
+  }
 }
 
 export async function buildSiteZip(snapshot, origin) {

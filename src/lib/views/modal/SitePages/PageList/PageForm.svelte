@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte'
-  import { v4 as uuidv4 } from 'uuid'
+  import { createUUID } from '$lib/utilities'
   import { fade } from 'svelte/transition'
   import { TextInput } from '$lib/components/inputs'
   import Select from '$lib/ui/inputs/Select.svelte'
@@ -25,7 +25,7 @@
     : validate_url(new_page_name)
 
   $: new_page_details = {
-    id: uuidv4(),
+    id: createUUID(),
     name: new_page_name,
     url: new_page_url,
     parent: page?.id || null,

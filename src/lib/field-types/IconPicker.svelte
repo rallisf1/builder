@@ -3,7 +3,7 @@
 	import { createEventDispatcher } from 'svelte'
 	import { fade } from 'svelte/transition'
 	import Icon from '@iconify/svelte'
-	import axios from 'axios'
+	import { fetchJSON } from '$lib/fetch-json'
 
 	const dispatch = createEventDispatcher()
 
@@ -11,24 +11,30 @@
 
 	let search_query = ''
 	let searched = false
+	let search_error = false
+	let search_request = 0
 
 	// hide icons when clearing search text
 	$: if (search_query === '') {
 		searched = false
+		search_error = false
 	}
 
 	let icons = []
 	async function search() {
-		axios
-			.get(
-				`https://api.iconify.design/search?query=${encodeURIComponent(
-					search_query.trim()
-				)}&limit=32`
-			)
-			.then(({ data }) => {
-				icons = data.icons
-				searched = true
-			})
+		const query = search_query.trim()
+		const request = ++search_request
+		search_error = false
+		try {
+			const data = await fetchJSON(`https://api.iconify.design/search?query=${encodeURIComponent(query)}&limit=32`)
+			if (request !== search_request || query !== search_query.trim()) return
+			icons = data.icons
+			searched = true
+		} catch {
+			if (request !== search_request || query !== search_query.trim()) return
+			searched = false
+			search_error = true
+		}
 	}
 
 	function select_icon(icon) {
@@ -54,6 +60,7 @@
 			/>
 		</form>
 	</div>
+	{#if search_error}<p role="alert">Could not search for icons.</p>{/if}
 	{#if searched}
 		<div class="icons" in:fade>
 			{#each icons as icon}

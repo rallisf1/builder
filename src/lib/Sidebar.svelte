@@ -1,8 +1,8 @@
 <script>
 	import { tick } from 'svelte'
 	import _ from 'lodash-es'
-	import fileSaver from 'file-saver'
-	import axios from 'axios'
+	import { downloadBlob } from './download'
+	import { fetchJSON } from './fetch-json'
 	import { userRole } from './stores/app/misc'
 	import site from './stores/data/site'
 	import symbols from './stores/data/symbols'
@@ -10,7 +10,7 @@
 	import { Symbol } from './const'
 	import Sidebar_Symbol from './Sidebar_Symbol.svelte'
 	import { symbols as symbol_actions, active_page } from './stores/actions'
-	import { v4 as uuidv4 } from 'uuid'
+	import { createUUID } from './utilities'
 	import { validate_symbol } from '$lib/converter'
 	import { dndzone } from 'svelte-dnd-action'
 	import { flip } from 'svelte/animate'
@@ -44,7 +44,7 @@
 	async function duplicate_symbol(symbol_id, index) {
 		const symbol = $symbols.find((s) => s.id === symbol_id)
 		const new_symbol = _.cloneDeep(symbol)
-		new_symbol.id = uuidv4()
+		new_symbol.id = createUUID()
 		delete new_symbol.created_at
 		new_symbol.name = `${new_symbol.name} (copy)`
 		symbol_actions.create(
@@ -66,7 +66,7 @@
 				const validated = validate_symbol(uploaded)
 				symbol_actions.create({
 					...validated,
-					id: uuidv4(),
+					id: createUUID(),
 					site: $site.id
 				})
 				refresh_symbols()
@@ -84,14 +84,14 @@
 		const symbol = $symbols.find((s) => s.id === symbol_id)
 		const json = JSON.stringify(symbol)
 		var blob = new Blob([json], { type: 'application/json' })
-		fileSaver.saveAs(blob, `${symbol.name || symbol.id}.json`)
+		downloadBlob(blob, `${symbol.name || symbol.id}.json`)
 	}
 
 	async function get_primo_blocks() {
-		const { data } = await axios.get(
+		const data = await fetchJSON(
 			'https://raw.githubusercontent.com/mateomorris/primo-library/main/primo.json'
 		)
-		return data.symbols.map((s) => ({ ...s, _drag_id: uuidv4() }))
+		return data.symbols.map((s) => ({ ...s, _drag_id: createUUID() }))
 	}
 
 	let draggable_symbols = $symbols.map((s) => ({ ...s, _drag_id: s.id }))
@@ -213,6 +213,8 @@
 					/>
 				{/each}
 			</div>
+		{:catch}
+			<p role="alert">Could not load Primo blocks.</p>
 		{/await}
 	{/if}
 </div>

@@ -1,9 +1,10 @@
 <script>
-	import axios from 'axios'
+	import { fetchJSON } from '$lib/fetch-json'
+	import { downloadBlob } from '$lib/download'
 	import Icon from '@iconify/svelte'
 	import _ from 'lodash-es'
 	import { fade } from 'svelte/transition'
-	import { format } from 'timeago.js'
+	import { formatRelativeTime } from '$lib/relative-time'
 	import TextInput from '$lib/ui/TextInput.svelte'
 	import Select from '$lib/ui/inputs/Select.svelte'
 	import modal from '$lib/stores/app/modal'
@@ -24,8 +25,7 @@
 	let github_account
 	let gitlab_account
 	let deployment_error = ''
-	const providerUser = (provider) => axios.get('/api/deploy/user', { params: { provider } })
-		.then(({ data }) => data).catch(() => null)
+	const providerUser = (provider) => fetchJSON(`/api/deploy/user?${new URLSearchParams({ provider })}`).catch(() => null)
 	Promise.all([providerUser('github'), providerUser('gitlab')]).then(([github, gitlab]) => {
 		github_account = github
 		gitlab_account = gitlab
@@ -36,11 +36,8 @@
 		loading = true
 		deployment_error = ''
 		try {
-			const [bundle, { saveAs }] = await Promise.all([
-				deploy({ site_id: $site.id, mode: 'zip' }),
-				import('file-saver')
-			])
-			saveAs(bundle, `${$site.name}.zip`)
+			const bundle = await deploy({ site_id: $site.id, mode: 'zip' })
+			downloadBlob(bundle, `${$site.name}.zip`)
 			modal.hide()
 		} catch (error) {
 			deployment_error = error.message
@@ -66,17 +63,17 @@
 	async function save_provider(user_token, provider) {
 		let user_data
 		if (provider === 'github') {
-			const res = await axios.get(`https://api.github.com/user`, {
-				headers: { Authorization: `Bearer ${user_token}`, Accept: 'application/vnd.github.v3+json' }
+			user_data = await fetchJSON(`https://api.github.com/user`, {
+				headers: { Authorization: `Bearer ${user_token}`, Accept: 'application/vnd.github.v3+json' },
+				redirect: 'error'
 			})
-			user_data = res.data
-			github_account = res.data
+			github_account = user_data
 		} else if (provider === 'gitlab') {
-			const res = await axios.get(`https://gitlab.com/api/v4/user`, {
-				headers: { Authorization: `Bearer ${user_token}` }
+			user_data = await fetchJSON(`https://gitlab.com/api/v4/user`, {
+				headers: { Authorization: `Bearer ${user_token}` },
+				redirect: 'error'
 			})
-			user_data = res.data
-			gitlab_account = res.data
+			gitlab_account = user_data
 		}
 
 		if (user_data) {
@@ -113,8 +110,7 @@
 	}
 
 	async function get_repos(provider) {
-		const { data } = await axios.get(`/api/deploy/repos?provider=${provider}`)
-		return data
+		return fetchJSON(`/api/deploy/repos?${new URLSearchParams({ provider })}`)
 	}
 
 	const Title = (stage) => {
@@ -311,6 +307,8 @@
 								<Spinner />
 							{:then repos}
 								<Select options={repos} />
+							{:catch}
+								<p role="alert">Could not load repositories.</p>
 							{/await}
 							<PrimaryButton type="submit" label="Deploy" {loading} />
 						</div>
@@ -363,7 +361,7 @@
 					{$active_deployment.repo.full_name}
 				</a>
 				<span class="last-updated">
-					{format($active_deployment.created)}
+					{formatRelativeTime($active_deployment.created)}
 				</span>
 			</div>
 			<button class="primo-link" on:click={() => (stage = `DEPLOY--${provider}`)}>edit</button>
