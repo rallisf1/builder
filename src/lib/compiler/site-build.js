@@ -81,7 +81,7 @@ ${hydration.length ? `<script type="module">${hydration.join('\n')}</script>` : 
 </body></html>`
 }
 
-export async function buildSite(snapshot, origin, render) {
+export async function buildSite(snapshot, origin, render, { maxBytes = 50 * 1024 * 1024 } = {}) {
   const { site, pages, sections, symbols } = snapshot
   const pageById = new Map(pages.map((page) => [page.id, page]))
   const files = new Map()
@@ -90,7 +90,7 @@ export async function buildSite(snapshot, origin, render) {
   function add(path, content) {
     if (files.has(path)) throw new Error(`Multiple pages resolve to "${path}"`)
     bytes += new TextEncoder().encode(content).byteLength
-    if (bytes > 50 * 1024 * 1024) throw new Error('Site bundle exceeded 50 MB')
+    if (bytes > maxBytes) throw new Error(`Site bundle exceeded its ${maxBytes}-byte limit`)
     files.set(path, { path, content })
   }
 
