@@ -1,5 +1,5 @@
 <script>
-	import { createEventDispatcher, getContext } from 'svelte'
+	import { createEventDispatcher, getContext, onDestroy } from 'svelte'
 	import Icon from '@iconify/svelte'
 	import modal from '$lib/stores/app/modal'
 	import { showingIDE, userRole } from '$lib/stores/app/misc'
@@ -17,6 +17,7 @@
 	export let symbol
 	export let controls_enabled = true
 	export let header_hidden = false
+	export let layoutLocked = false
 
 	function edit_symbol_content(symbol) {
 		$showingIDE = false
@@ -92,12 +93,38 @@
 		}
 	}
 
-	let height = 0
 
 	let componentCode
 	let component_error
 	let previewRequest = 0
-	$: if (browser) compile_component_code(symbol, $locale, $siteCode.css + $pageCode.css)
+	let previewReady = false
+	let nextPreview
+
+	function watchPreview(node) {
+		if (typeof IntersectionObserver === 'undefined') {
+			previewReady = true
+			return
+		}
+		const observer = new IntersectionObserver(([entry]) => {
+			if (entry?.isIntersecting) {
+				previewReady = true
+				observer.disconnect()
+			}
+		}, { root: node.closest('.symbols'), rootMargin: '160px 0px' })
+		observer.observe(node)
+		return { destroy: () => observer.disconnect() }
+	}
+
+	onDestroy(() => { previewRequest++ })
+
+	$: if (browser && previewReady) {
+		compile_component_code(symbol, $locale, $siteCode.css + $pageCode.css)
+	}
+	$: if (!layoutLocked && nextPreview?.request === previewRequest) {
+		component_error = nextPreview.result.error
+		componentCode = component_error ? undefined : nextPreview.result
+	}
+
 	async function compile_component_code(symbol, language, parentCSS) {
 		const request = ++previewRequest
 		try {
@@ -109,11 +136,9 @@
 				},
 				hydrated: false
 			})
-			if (request !== previewRequest) return
-			component_error = result.error
-			componentCode = result.error ? undefined : result
+			if (request === previewRequest) nextPreview = { request, result }
 		} catch (error) {
-			if (request === previewRequest) component_error = error.message
+			if (request === previewRequest) nextPreview = { request, result: { error: error.message } }
 		}
 	}
 </script>
@@ -190,15 +215,15 @@
 		{/if}
 	</header>
 	<!-- svelte-ignore a11y-no-static-element-interactions -->
-	<div class="symbol" on:mousedown on:mouseup>
+	<div class="symbol" use:watchPreview on:mousedown on:mouseup>
 		{#if component_error}
 			<div class="error" title={component_error}>
 				<Icon icon="bxs:error" />
 				<span>Preview unavailable</span>
 			</div>
-		{:else}
+		{:else if previewReady}
 			{#key componentCode}
-				<IFrame bind:height {componentCode} />
+				<IFrame {componentCode} {layoutLocked} />
 			{/key}
 		{/if}
 	</div>

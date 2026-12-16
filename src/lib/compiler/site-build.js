@@ -33,9 +33,14 @@ function pagePath(page, locale, pages) {
   return prefix + parts.join('/') + '/index.html'
 }
 
-export async function buildPage(snapshot, page, locale, render, { preview = false } = {}) {
+export async function buildPage(snapshot, page, locale, render, options = {}) {
   const { site, sections, symbols } = snapshot
   const symbolById = new Map(symbols.map((symbol) => [symbol.id, symbol]))
+  const pageSections = sections.filter(({ page: id }) => id === page.id)
+  return renderPage({ site, pageSections, symbolById }, page, locale, render, options)
+}
+
+async function renderPage({ site, pageSections, symbolById }, page, locale, render, { preview = false } = {}) {
   const data = { ...site.content?.[locale], ...page.content?.[locale] }
   const head = [], styles = new Set(), body = [], hydration = []
   const global = [site.code, page.code].filter(Boolean)
@@ -48,7 +53,7 @@ export async function buildPage(snapshot, page, locale, render, { preview = fals
     label: 'Page head',
   }]
 
-  for (const section of sections.filter(({ page: id }) => id === page.id)) {
+  for (const section of pageSections) {
     const symbol = symbolById.get(section.symbol)
     if (!symbol) throw new Error(`Missing block definition for section ${section.id}`)
     const target = 'section-' + section.id.split('-')[0]
@@ -84,6 +89,12 @@ ${hydration.length ? `<script type="module">${hydration.join('\n')}</script>` : 
 export async function buildSite(snapshot, origin, render, { maxBytes = 50 * 1024 * 1024 } = {}) {
   const { site, pages, sections, symbols } = snapshot
   const pageById = new Map(pages.map((page) => [page.id, page]))
+  const symbolById = new Map(symbols.map((symbol) => [symbol.id, symbol]))
+  const sectionsByPage = new Map()
+  for (const section of sections) {
+    if (!sectionsByPage.has(section.page)) sectionsByPage.set(section.page, [])
+    sectionsByPage.get(section.page).push(section)
+  }
   const files = new Map()
   let bytes = 0
 
@@ -95,9 +106,10 @@ export async function buildSite(snapshot, origin, render, { maxBytes = 50 * 1024
   }
 
   for (const page of pages) {
+    const pageData = { site, pageSections: sectionsByPage.get(page.id) || [], symbolById }
     for (const locale of Object.keys(page.content || {})) {
       try {
-        add(pagePath(page, locale, pageById), await buildPage(snapshot, page, locale, render))
+        add(pagePath(page, locale, pageById), await renderPage(pageData, page, locale, render))
       } catch (error) {
         throw new Error(`Page "${page.url}" (${locale}): ${error instanceof Error ? error.message : String(error)}`, { cause: error })
       }

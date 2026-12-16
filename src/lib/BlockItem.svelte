@@ -29,7 +29,7 @@
 
 		const component_data = getComponentData({ symbol, loc: 'en' })
 		const parent_css = await processCSS($siteCode.css + $pageCode.css)
-		let res = await processCode({
+		const res = await processCode({
 			component: {
 				...symbol.code,
 				head: $siteCode.html.head + $pageCode.html.head,
@@ -42,8 +42,7 @@
 			buildStatic: true,
 			hydrated: false
 		})
-		res.css = res.css + parent_css
-		componentCode = res
+		componentCode = { ...res, css: res.css + parent_css }
 		cachedSymbol = _.cloneDeep({ code: symbol.code, content: symbol.content })
 	}
 

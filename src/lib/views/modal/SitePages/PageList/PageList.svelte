@@ -24,15 +24,25 @@
 	}
 
 	let creating_page = false
+	$: pagesByParent = groupPages($pages)
+
+	function groupPages(items) {
+		const groups = new Map()
+		for (const page of items) {
+			const parent = page.parent || null
+			if (!groups.has(parent)) groups.set(parent, [])
+			groups.get(parent).push(page)
+		}
+		return groups
+	}
 </script>
 
 <ul class="page-list root">
-	{#each $pages.filter((p) => !p.parent) as page, i}
-		{@const children = $pages.filter((p) => p.parent === page.id)}
+	{#each pagesByParent.get(null) ?? [] as page (page.id)}
 		<li>
 			<Item
 				{page}
-				{children}
+				{pagesByParent}
 				active={$activePageID === page.id}
 				on:create={({ detail: page }) => create_page(page)}
 				on:delete={({ detail: page }) => delete_page(page.id)}

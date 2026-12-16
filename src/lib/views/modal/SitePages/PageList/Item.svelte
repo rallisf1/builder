@@ -5,7 +5,6 @@
 	import { createEventDispatcher, getContext } from 'svelte'
 	const dispatch = createEventDispatcher()
 	import modal from '$lib/stores/app/modal'
-	import pages from '$lib/stores/data/pages'
 	import { id as activePageID } from '$lib/stores/app/activePage'
 	import { pages as actions } from '$lib/stores/actions'
 	import { content_editable, validate_url } from '$lib/utilities'
@@ -16,7 +15,8 @@
 
 	/** @type {import('$lib').Page}*/
 	export let page
-	export let children = []
+	export let pagesByParent
+	$: children = pagesByParent.get(page.id) ?? []
 	export let active
 
 	let editing_page = false
@@ -128,14 +128,13 @@
 
 {#if showing_children && has_children}
 	<ul class="page-list child" transition:slide|local={{ duration: 100 }}>
-		{#each children as subpage}
-			{@const subchildren = $pages.filter((p) => p.parent === subpage.id)}
+		{#each children as subpage (subpage.id)}
 			<li>
 				<svelte:self
 					parent={page}
 					page={subpage}
 					parent_urls={[...parent_urls, page.url]}
-					children={subchildren}
+					{pagesByParent}
 					active={$activePageID === subpage.id}
 					on:delete
 					on:create

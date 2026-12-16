@@ -12,7 +12,7 @@
 	import { symbols as symbol_actions, active_page } from './stores/actions'
 	import { createUUID } from './utilities'
 	import { validate_symbol } from '$lib/converter'
-	import { dndzone } from 'svelte-dnd-action'
+	import { dndzone, SOURCES, TRIGGERS } from 'svelte-dnd-action'
 	import { flip } from 'svelte/animate'
 
 	let active_tab = 'site'
@@ -99,12 +99,18 @@
 
 	const flipDurationMs = 200
 
+	let previewLayoutLocked = false
+
 	function consider_dnd({ detail }) {
+		previewLayoutLocked = true
 		draggable_symbols = detail.items
 	}
 
 	async function finalize_dnd({ detail }) {
-		if (detail.info.trigger === 'droppedIntoZone') {
+		if (detail.info.source !== SOURCES.KEYBOARD || detail.info.trigger === TRIGGERS.DRAG_STOPPED) {
+			previewLayoutLocked = false
+		}
+		if (detail.info.trigger === TRIGGERS.DROPPED_INTO_ZONE) {
 			const rearranged = detail.items.map((item, index) => ({ ...item, index }))
 			await symbol_actions.rearrange(rearranged).catch((error) => window.alert(error.message))
 		}
@@ -164,6 +170,7 @@
 						<Sidebar_Symbol
 							{symbol}
 							header_hidden={dragging === symbol._drag_id}
+							layoutLocked={previewLayoutLocked}
 							on:mousedown={() => (dragging = symbol._drag_id)}
 							on:mouseup={() => (dragging = null)}
 							on:rename={({ detail: name }) => rename_symbol(symbol.id, name)}
@@ -210,6 +217,7 @@
 						{symbol}
 						controls_enabled={false}
 						header_hidden={dragging === symbol._drag_id}
+							layoutLocked={previewLayoutLocked}
 					/>
 				{/each}
 			</div>

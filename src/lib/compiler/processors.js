@@ -1,7 +1,7 @@
 import { workerClient } from './worker-client.js'
 import BlockWorker from './workers/worker.js?worker'
 import CssWorker from './workers/postcss.worker.js?worker'
-import { buildSite, componentProps } from './compile.js'
+import { buildSite, cacheStyles, componentProps } from './compile.js'
 
 const blocks = workerClient(() => new BlockWorker())
 const styles = workerClient(() => new CssWorker())
@@ -33,11 +33,11 @@ export async function css(raw) {
 }
 
 export async function buildSiteZip(snapshot, origin) {
-  async function style(raw) {
+  const style = cacheStyles(async (raw) => {
     const result = await css(raw)
     if (result.error) throw new Error(result.error)
     return result.css || ''
-  }
+  })
 
   async function render(component, options = {}) {
     const result = await html({ ...options, component: { ...component, css: await style(component.css || '') } })

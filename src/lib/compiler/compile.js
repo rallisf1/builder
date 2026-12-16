@@ -4,6 +4,20 @@ import commonjs from './commonjs.js'
 export { get_content_with_static } from '../field-content.js'
 export { buildPage, buildSite } from './site-build.js'
 
+/** @param {(raw: string) => Promise<string>} compileStyle */
+export function cacheStyles(compileStyle) {
+  const styles = new Map()
+  return (raw = '') => {
+    if (!styles.has(raw)) {
+      styles.set(raw, compileStyle(raw).catch((error) => {
+        styles.delete(raw)
+        throw error
+      }))
+    }
+    return styles.get(raw)
+  }
+}
+
 export const npmOrigin = 'https://cdn.jsdelivr.net'
 const npmRoot = npmOrigin + '/npm/'
 const sveltePackage = npmRoot + `svelte@${VERSION}/`

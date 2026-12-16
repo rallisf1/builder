@@ -1,59 +1,50 @@
 <script>
-	import { tick } from 'svelte'
+	import { onDestroy } from 'svelte'
 	import Spinner from '../../../components/misc/Spinner.svelte'
 	import { componentPreview } from '../../../components/misc/misc'
 
 	export let componentCode
-	export let height
+	export let height = 0
+	export let layoutLocked = false
 
 	let container
 	let iframe
-	let iframeLoaded
-	let finishedResizing = false
-	$: iframeLoaded && setIframeContent()
-	async function setIframeContent() {
-		setScaleRatio()
-		await tick()
-		setHeight()
-	}
-
-	function setHeight() {
-		// iframe.height = '';
-		const newHeight = iframe.contentWindow.document.body.scrollHeight * scaleRatio
-		// iframe.height = newHeight;
-		// iframe.width = newHeight;
-		height = newHeight
-		container_height = iframe.contentWindow.document.body.scrollHeight
-		finishedResizing = true
-	}
-
-	function setScaleRatio() {
-		if (!container || !iframe) return
-		const { clientWidth: parentWidth } = container
-		const { clientWidth: childWidth } = iframe
-		scaleRatio = parentWidth / childWidth
-	}
-
+	let iframeLoaded = false
 	let scaleRatio = 1
-	let container_height
+	let containerHeight = 0
+	let observer
 
-	let load_observer
-	let resize_observer
-	$: if (container && iframe) {
-		if (load_observer) load_observer.disconnect()
-		if (resize_observer) resize_observer.disconnect()
-		resize_observer = new ResizeObserver(setScaleRatio).observe(container.closest('.sidebar'))
-		load_observer = new ResizeObserver(() => {
-			// workaround for on:load not working reliably
-			if (iframe?.contentWindow.document.body?.childNodes) {
-				setScaleRatio()
-				setHeight()
-			}
-		}).observe(iframe)
+	$: observePreview(container, iframe)
+	$: if (!layoutLocked) measure(container, iframe)
+
+	function measure(target, frame) {
+		const body = frame?.contentDocument?.body
+		if (!target || !body?.hasChildNodes() || layoutLocked || !frame.clientWidth) return
+		scaleRatio = target.clientWidth / frame.clientWidth
+		containerHeight = body.scrollHeight
+		height = containerHeight * scaleRatio
+		iframeLoaded = true
 	}
+
+	function observePreview(target, frame) {
+		observer?.disconnect()
+		observer = undefined
+		if (!target || !frame || typeof ResizeObserver === 'undefined') return
+		const active = new ResizeObserver(() => {
+			if (active === observer) measure(target, frame)
+		})
+		observer = active
+		active.observe(target)
+		active.observe(frame)
+	}
+
+	onDestroy(() => {
+		observer?.disconnect()
+		observer = undefined
+	})
 </script>
 
-<svelte:window on:resize={setScaleRatio} />
+<svelte:window on:resize={() => measure(container, iframe)} />
 
 <div class="IFrame">
 	{#if !iframeLoaded}
@@ -64,16 +55,16 @@
 	<div
 		bind:this={container}
 		class="iframe-container"
-		style:height="{container_height * scaleRatio}px"
+		style:height="{containerHeight * scaleRatio}px"
 	>
 		{#if componentCode}
 			<iframe
-				class:fadein={finishedResizing}
+				class:fadein={iframeLoaded}
 				style:transform="scale({scaleRatio})"
 				style:height={100 / scaleRatio + '%'}
 				scrolling="no"
 				title="Preview HTML"
-				on:load={() => (iframeLoaded = true)}
+				on:load={() => measure(container, iframe)}
 				srcdoc={componentPreview(componentCode)}
 				bind:this={iframe}
 			/>

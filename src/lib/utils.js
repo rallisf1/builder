@@ -3,48 +3,42 @@ import { processors } from './component'
 import Showdown from 'showdown'
 import showdownHighlight from 'showdown-highlight'
 
-const componentsCache = new Map();
-export async function processCode({ component, buildStatic = true, format = 'esm', locale = 'en', hydrated = true, ignoreCachedData = false }) {
-  let css = ''
-  if (component.css) {
-    css = await processCSS(component.css || '')
-  }
-
-  const cacheKey = ignoreCachedData ? JSON.stringify({
-    component: Array.isArray(component) ? component.map(c => ({ html: c.html, css: c.css, head: c.head, scope: c.scope })) : {
-      head: component.head,
-      html: component.html,
-      css: component.css,
-      scope: component.scope
+function limitedCache(limit) {
+  const values = new Map()
+  return {
+    get(key) {
+      const value = values.get(key)
+      if (value !== undefined) {
+        values.delete(key)
+        values.set(key, value)
+      }
+      return value
     },
-  }) : JSON.stringify({
-    component,
-    format,
-    buildStatic,
-    hydrated
-  })
-
-  if (componentsCache.has(cacheKey)) {
-    return componentsCache.get(cacheKey)
+    set(key, value) {
+      values.delete(key)
+      values.set(key, value)
+      if (values.size > limit) values.delete(values.keys().next().value)
+    }
   }
-
-  const res = await processors.html({
-    component: Array.isArray(component) ? component : {
-      ...component,
-      css
-    }, buildStatic, format, locale, hydrated
-  })
-
-  if (!res.error) componentsCache.set(cacheKey, res)
-
-  return res
 }
 
-const cssCache = new Map();
+const componentsCache = limitedCache(128)
+export async function processCode({ component, buildStatic = true, format = 'esm', locale = 'en', hydrated = true, ignoreCachedData = false }) {
+  const css = component.css ? await processCSS(component.css) : ''
+  const input = Array.isArray(component) ? component : { ...component, css }
+  const cacheKey = ignoreCachedData ? null : JSON.stringify([input, buildStatic, format, locale, hydrated])
+  const cached = cacheKey === null ? undefined : componentsCache.get(cacheKey)
+  if (cached) return cached
+
+  const result = await processors.html({ component: input, buildStatic, format, locale, hydrated })
+  if (cacheKey !== null && !result.error) componentsCache.set(cacheKey, result)
+  return result
+}
+
+const cssCache = limitedCache(128)
 export async function processCSS(raw) {
-  if (cssCache.has(raw)) {
-    return cssCache.get(raw)
-  }
+  const cached = cssCache.get(raw)
+  if (cached !== undefined) return cached
 
   const res = await processors.css(raw) || {}
   if (!res) {

@@ -182,13 +182,10 @@
 		showing_block_toolbar = true
 		await tick()
 		position_block_toolbar()
-		page_el.addEventListener('scroll', () => {
-			showing_block_toolbar = false
-		})
 	}
 
 	function position_block_toolbar() {
-		if (!hovered_block_el) return
+		if (!showing_block_toolbar || !hovered_block_el?.isConnected || !block_toolbar_element) return
 		hovered_block_el.appendChild(block_toolbar_element)
 		const { top, left, bottom, right } = hovered_block_el.getBoundingClientRect()
 		const block_positions = {
@@ -287,6 +284,7 @@
 <div
 	id="page"
 	bind:this={page_el}
+	on:scroll={hide_block_toolbar}
 	lang={$locale}
 	dir={$writingDirection}
 	use:dndzone={{
