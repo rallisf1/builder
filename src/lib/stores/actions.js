@@ -1,11 +1,11 @@
-import { find, cloneDeep, some } from 'lodash-es'
+import { cloneDeep } from 'lodash-es'
 import _ from 'lodash-es'
 import { get } from 'svelte/store'
 import { goto } from '$app/navigation'
 import * as activePage from './app/activePage'
 import { id as activePageID } from './app/activePage'
 import { locale } from './app/misc'
-import stores, { update_timeline } from './data'
+import stores, { run_editor_change, set_editor_site, update_timeline } from './data'
 import { update as update_site, content as site_content, site } from './data/site'
 import { timeline } from './data'
 import { buildStaticPage } from './helpers'
@@ -19,577 +19,325 @@ import { Page } from '../const'
  * @param {import('$lib').Site_Data} data - Combined data object from the server
  */
 export async function hydrate_active_data(data) {
-	// stores.sections.set(data.sections)
+	set_editor_site(data.site.id)
 	stores.pages.set(data.pages)
 	stores.symbols.set(data.symbols)
-	update_site(data.site)
+	update_site({ ...data.site, active_deployment: data.site.active_deployment ?? null })
 }
 
-let changing_history = false
-
-export async function undo_change() {
-	const { current, first } = get(timeline)
-	if (first || changing_history) return
-	changing_history = true
+async function change_history(direction) {
 	try {
-		await current.undoing(current.data)
-		timeline.undo()
+		await run_editor_change(async (is_current) => {
+			const { current, first } = get(timeline)
+			const change = direction === 'undo' ? (!first && current) : timeline.peekRedo()
+			if (!change) return
+			await (direction === 'undo' ? change.undoing() : change.doing())
+			if (is_current()) timeline[direction]()
+		})
 	} catch (error) {
 		window.alert(error.message)
-	} finally {
-		changing_history = false
 	}
 }
 
-export async function redo_change() {
-	const next = timeline.peekRedo()
-	if (!next || changing_history) return
-	changing_history = true
-	try {
-		await next.doing(next.data)
-		timeline.redo()
-	} catch (error) {
-		window.alert(error.message)
-	} finally {
-		changing_history = false
+export const undo_change = () => change_history('undo')
+export const redo_change = () => change_history('redo')
+
+const ids = (rows) => rows.map(({ id }) => id)
+
+async function save_draft(table, id, expected, draft) {
+	const original = Object.fromEntries(Object.keys(draft).map((key) => [key, expected[key] ?? null]))
+	const saved = await dataChanged({
+		table, action: 'save_editor_record', id,
+		data: { target: table, record_id: id, original, draft }
+	})
+	return saved || { ...draft, id }
+}
+
+function update_row(store, saved) {
+	store.update((items) => items.map((item) => item.id === saved.id ? { ...item, ...saved } : item))
+}
+
+async function change_blocks(original, updated, { added, removed, imported_symbol } = {}) {
+	const page_id = get(activePageID)
+	const site_id = get(site).id
+	async function persist(before, after, insert, remove, import_symbol, remove_symbol) {
+		const saved = await dataChanged({
+			table: 'sections', action: 'edit_page_blocks',
+			data: {
+				page_id, expected_order: ids(before), new_order: ids(after),
+				added: insert ?? null, removed: remove ?? null,
+				imported_symbol: import_symbol ?? null, remove_symbol: remove_symbol ?? null
+			}
+		})
+		if (get(site).id !== site_id) return
+		if (import_symbol) stores.symbols.update((items) =>
+			[...items, import_symbol].sort((a, b) => a.index - b.index))
+		if (remove_symbol) stores.symbols.update((items) => items.filter(({ id }) => id !== remove_symbol))
+		if (get(activePageID) === page_id) {
+			stores.sections.set(saved || after.map((block, index) => ({ ...block, index })))
+			void update_page_preview()
+		}
 	}
+
+	await update_timeline({
+		doing: () => persist(original, updated, added, removed, imported_symbol),
+		undoing: () => persist(updated, original, removed, added, undefined, imported_symbol?.id)
+	})
+}
+
+function add_to_order(rows, row, position) {
+	return [...rows.slice(0, position), row, ...rows.slice(position)]
 }
 
 export const symbols = {
 	create: async (symbol, index = 0) => {
-		await update_timeline({
-			doing: async () => {
-				// apply site languages to symbol
-				for (const language of Object.keys(get(site_content))) {
-					if (!Object.hasOwn(symbol.content, language)) {
-						symbol.content[language] = cloneDeep(symbol.content.en || {})
-					}
-				}
-				stores.symbols.update((store) => [...store.slice(0, index), symbol, ...store.slice(index)])
-				await dataChanged({
-					table: 'symbols',
-					action: 'insert',
-					data: symbol
-				})
-				await symbols.rearrange(get(stores.symbols))
-			},
-			undoing: async () => {
-				stores.symbols.update((store) => store.filter((s) => s.id !== symbol.id))
-				await dataChanged({
-					table: 'symbols',
-					action: 'delete',
-					id: symbol.id
-				})
-				await symbols.rearrange(get(stores.symbols))
-			}
-		})
-	},
-	update: async (updated_symbol_id, updated_symbol_props) => {
-		const symbol = get(stores.symbols).find((item) => item.id === updated_symbol_id)
-		const original = cloneDeep(_.pick(symbol, Object.keys(updated_symbol_props)))
-
-		async function persist(data) {
-			await dataChanged({ table: 'symbols', action: 'update', id: updated_symbol_id, data })
-			stores.symbols.update((items) =>
-				items.map((item) => item.id === updated_symbol_id ? { ...item, ...data } : item)
-			)
+		const site_id = get(site).id
+		const original = get(stores.symbols)
+		for (const language of Object.keys(get(site_content))) {
+			symbol.content[language] ??= cloneDeep(symbol.content.en || {})
 		}
-
+		const next = add_to_order(original, { ...symbol, index }, index)
+		async function persist(before, after, inserted, removed) {
+			const saved = await dataChanged({
+				table: 'symbols', action: 'reorder_editor_symbols',
+				data: {
+					site_id, expected_order: ids(before), new_order: ids(after),
+					added: inserted ?? null, removed: removed ?? null
+				}
+			})
+			if (get(site).id === site_id) {
+				stores.symbols.set(saved || after.map((item, index) => ({ ...item, index })))
+			}
+		}
 		await update_timeline({
-			doing: () => persist(updated_symbol_props),
-			undoing: () => persist(original)
+			doing: () => persist(original, next, { ...symbol, index }),
+			undoing: () => persist(next, original, undefined, symbol.id)
 		})
 	},
-	delete: async (symbol_to_delete) => {
-		const original_symbols = _.cloneDeep(get(stores.symbols))
-		const original_sections = _.cloneDeep(get(stores.sections))
-
-		let deleted_sections
-
+	update: async (id, draft, baseline = get(stores.symbols).find((item) => item.id === id)) => {
+		const site_id = get(site).id
+		const original = cloneDeep(_.pick(baseline, Object.keys(draft)))
+		async function persist(expected, values) {
+			const saved = await save_draft('symbols', id, expected, values)
+			if (get(site).id === site_id) update_row(stores.symbols, saved)
+		}
+		await update_timeline({
+			doing: () => persist(original, draft),
+			undoing: () => persist(draft, original)
+		})
+	},
+	delete: async (symbol) => {
+		const site_id = get(site).id
+		const original = get(stores.sections).filter((section) => section.symbol === symbol.id)
+		let deleted
 		await update_timeline({
 			doing: async () => {
-				stores.sections.update((store) =>
-					store.filter((section) => section.symbol !== symbol_to_delete.id)
-				)
-				stores.symbols.update((symbols) => symbols.filter((s) => s.id !== symbol_to_delete.id))
-
-				deleted_sections = await dataChanged({
-					table: 'sections',
-					action: 'delete',
-					match: { symbol: symbol_to_delete.id }
-				})
-				await dataChanged({
-					table: 'symbols',
-					action: 'delete',
-					id: symbol_to_delete.id
-				})
+				deleted = await dataChanged({
+					table: 'symbols', action: 'remove_editor_symbol', data: { symbol_id: symbol.id }
+				}) || { symbol, sections: original }
+				if (get(site).id !== site_id) return
+				stores.symbols.update((items) => items.filter(({ id }) => id !== symbol.id))
+				stores.sections.update((items) => items.filter((section) => section.symbol !== symbol.id))
 			},
 			undoing: async () => {
-				stores.symbols.set(original_symbols)
-				stores.sections.set(original_sections)
 				await dataChanged({
-					table: 'symbols',
-					action: 'insert',
-					data: symbol_to_delete
+					table: 'symbols', action: 'restore_editor_symbol',
+					data: { symbol_row: deleted.symbol, section_rows: deleted.sections }
 				})
-				await dataChanged({
-					table: 'sections',
-					action: 'insert',
-					data: deleted_sections
-				})
+				if (get(site).id !== site_id) return
+				stores.symbols.update((items) => [...items, deleted.symbol].sort((a, b) => a.index - b.index))
+				const sections = deleted.sections.filter((section) => section.page === get(activePageID))
+				stores.sections.update((items) => [...items, ...sections].sort((a, b) => a.index - b.index))
 			}
 		})
 	},
-	rearrange: async (rearranged_symbols) => {
-		const rearranged_symbols_with_indeces = rearranged_symbols.map((symbol, i) => ({
-			...symbol,
-			index: i
-		}))
-		await update_timeline({
-			doing: async () => {
-				stores.symbols.set(rearranged_symbols_with_indeces)
-				await Promise.all(
-					rearranged_symbols_with_indeces.map((symbol) => {
-						dataChanged({
-							table: 'symbols',
-							action: 'update',
-							id: symbol.id,
-							data: { index: symbol.index }
-						})
-					})
-				)
-			},
-			undoing: async () => {
-				stores.sections.set(original_sections)
-				await dataChanged({ table: 'sections', action: 'delete', id: new_section.id })
-				await dataChanged({
-					table: 'sections',
-					action: 'upsert',
-					data: original_sections.map((s) => ({ ...s, symbol: s.symbol }))
-				})
+	rearrange: async (updated) => {
+		const site_id = get(site).id
+		const original = get(stores.symbols)
+		async function persist(before, after) {
+			const saved = await dataChanged({
+				table: 'symbols', action: 'reorder_editor_symbols',
+				data: { site_id, expected_order: ids(before), new_order: ids(after) }
+			})
+			if (get(site).id === site_id) {
+				stores.symbols.set(saved || after.map((item, index) => ({ ...item, index })))
 			}
+		}
+		await update_timeline({
+			doing: () => persist(original, updated),
+			undoing: () => persist(updated, original)
 		})
 	}
 }
 
 export const active_site = {
-	update: async (props) => {
-		update_site(props)
-		await dataChanged({
-			table: 'sites',
-			action: 'update',
-			data: props,
-			id: get(site)['id']
+	update: async (props, original = get(site)) => {
+		await run_editor_change(async () => {
+			if (get(site).id !== original.id) throw new Error('You switched sites before the edit could be saved')
+			const saved = await save_draft('sites', original.id, original, props)
+			if (get(site).id === original.id) update_site(saved)
 		})
 	}
 }
 
 export const active_page = {
 	add_block: async (symbol, position) => {
-		const original_sections = _.cloneDeep(get(stores.sections))
-		console.log({ original_sections })
-
-		const new_section = {
+		const original = get(stores.sections)
+		const added = {
 			id: createUUID(),
-			index: position,
 			page: get(activePageID),
-			content: symbol.content,
+			content: cloneDeep(symbol.content),
 			symbol: symbol.id
 		}
-
-		const new_sections = [
-			...original_sections.slice(0, position),
-			new_section,
-			...original_sections.slice(position)
-		].map((section, i) => ({ ...section, index: i }))
-
-		await update_timeline({
-			doing: async () => {
-				stores.sections.set(new_sections)
-				await dataChanged({
-					table: 'sections',
-					action: 'upsert',
-					data: new_sections.map((s) => ({ ...s, symbol: s.symbol }))
-				})
-			},
-			undoing: async () => {
-				stores.sections.set(original_sections)
-				await dataChanged({ table: 'sections', action: 'delete', id: new_section.id })
-				await dataChanged({
-					table: 'sections',
-					action: 'upsert',
-					data: original_sections.map((s) => ({ ...s, symbol: s.symbol }))
-				})
-			}
-		})
-		update_page_preview()
+		await change_blocks(original, add_to_order(original, added, position), { added })
 	},
 	add_primo_block: async (symbol, position) => {
-		const original_sections = _.cloneDeep(get(stores.sections))
-
-		const new_symbol = {
+		const original = get(stores.sections)
+		const imported_symbol = {
 			id: createUUID(),
 			name: symbol.name,
-			index: position,
+			index: get(stores.symbols).length,
 			site: get(site).id,
 			code: symbol.code,
-			content: symbol.content,
+			content: cloneDeep(symbol.content || {}),
 			fields: symbol.fields
 		}
-
-		// apply site languages to symbol
-		for (let language in get(site_content)) {
-			if (!new_symbol.hasOwnProperty(language)) {
-				// Set the corresponding language in the 'symbol.content' object
-				new_symbol.content[language] = new_symbol.content['en']
-			}
+		for (const language of Object.keys(get(site_content))) {
+			imported_symbol.content[language] ??= cloneDeep(imported_symbol.content.en || {})
 		}
-
-		const new_section = {
+		const added = {
 			id: createUUID(),
-			index: position,
 			page: get(activePageID),
-			content: symbol.content,
-			symbol: new_symbol.id
+			content: cloneDeep(imported_symbol.content),
+			symbol: imported_symbol.id
 		}
-
-		const new_sections = [
-			...original_sections.slice(0, position),
-			new_section,
-			...original_sections.slice(position)
-		].map((section, i) => ({ ...section, index: i }))
-
-		await update_timeline({
-			doing: async () => {
-				stores.symbols.update((store) => [
-					...store.slice(0, position),
-					new_symbol,
-					...store.slice(position)
-				])
-				stores.sections.set(new_sections)
-
-				await dataChanged({ table: 'symbols', action: 'insert', data: new_symbol })
-				await dataChanged({
-					table: 'sections',
-					action: 'upsert',
-					data: new_sections.map((s) => ({ ...s, symbol: s.symbol }))
-				})
-			},
-			undoing: async () => {
-				stores.symbols.update((store) => store.filter((s) => s.id !== new_symbol.id))
-				stores.sections.set(original_sections)
-
-				await dataChanged({ table: 'sections', action: 'delete', id: new_section.id })
-				await dataChanged({
-					table: 'sections',
-					action: 'upsert',
-					data: original_sections.map((s) => ({ ...s, symbol: s.symbol }))
-				})
-				await dataChanged({ table: 'symbols', action: 'delete', id: new_symbol.id })
-			}
-		})
-		update_page_preview()
+		await change_blocks(original, add_to_order(original, added, position), { added, imported_symbol })
 	},
-	move_block: async (block_being_moved, to) => {
-		const block_being_replaced = _.find(get(stores.sections), ['index', to])
-
-		const original_sections = cloneDeep(get(stores.sections))
-		const updated_sections = swap_array_item_index(
-			get(stores.sections),
-			block_being_moved.index,
-			to
-		).map((section) => {
-			if (section.id === block_being_moved.id) {
-				return {
-					...section,
-					index: to
-				}
-			} else if (section.id === block_being_replaced?.id) {
-				return {
-					...section,
-					index: block_being_moved.index
-				}
-			} else return section
-		})
-
-		await update_timeline({
-			doing: async () => {
-				stores.sections.set(updated_sections)
-				if (!block_being_replaced) return
-				await Promise.all([
-					dataChanged({
-						table: 'sections',
-						action: 'update',
-						id: block_being_replaced.id,
-						data: { index: block_being_moved.index }
-					}),
-					dataChanged({
-						table: 'sections',
-						action: 'update',
-						id: block_being_moved.id,
-						data: { index: to }
-					})
-				])
-			},
-			undoing: async () => {
-				stores.sections.set(original_sections)
-				await Promise.all([
-					dataChanged({
-						table: 'sections',
-						action: 'update',
-						id: block_being_replaced.id,
-						data: { index: block_being_replaced.index }
-					}),
-					dataChanged({
-						table: 'sections',
-						action: 'update',
-						id: block_being_moved.id,
-						data: { index: block_being_moved.index }
-					})
-				])
-			}
-		})
-		update_page_preview()
+	move_block: async (block, offset) => {
+		const original = get(stores.sections)
+		const from = original.findIndex(({ id }) => id === block.id)
+		const to = from + offset
+		if (from < 0 || !original[to] || from === to) return
+		await change_blocks(original, swap_array_item_index(original, from, to))
 	},
 	duplicate_block: async (block_id) => {
-		const block = get(stores.sections).find((section) => section.id === block_id)
-		const position = block.index + 1
-		const original_sections = _.cloneDeep(get(stores.sections))
-
-		const new_block = {
-			...block,
-			id: createUUID()
-		}
-
-		const new_sections = [
-			...original_sections.slice(0, position),
-			new_block,
-			...original_sections.slice(position)
-		].map((section, i) => ({ ...section, index: i }))
-
-		await update_timeline({
-			doing: async () => {
-				stores.sections.set(new_sections)
-				await dataChanged({ table: 'sections', action: 'upsert', data: new_sections })
-			},
-			undoing: async () => {
-				stores.sections.set(original_sections)
-				await dataChanged({ table: 'sections', action: 'delete', id: new_block.id })
-				await dataChanged({ table: 'sections', action: 'upsert', data: original_sections })
-			}
-		})
-		update_page_preview()
+		const original = get(stores.sections)
+		const from = original.findIndex(({ id }) => id === block_id)
+		if (from < 0) return
+		const added = { ...cloneDeep(original[from]), id: createUUID() }
+		await change_blocks(original, add_to_order(original, added, from + 1), { added })
 	},
 	delete_block: async (block_id) => {
-		const original_sections = _.cloneDeep(get(stores.sections))
-		const block = original_sections.find((section) => section.id === block_id)
-		const new_sections = original_sections
-			.filter((section) => section.id !== block_id)
-			.map((section, i) => ({ ...section, index: i }))
-
-		await update_timeline({
-			doing: async () => {
-				stores.sections.set(new_sections)
-				await dataChanged({ table: 'sections', action: 'delete', id: block_id })
-				await dataChanged({ table: 'sections', action: 'upsert', data: new_sections })
-			},
-			undoing: async () => {
-				stores.sections.set(original_sections)
-				await dataChanged({ table: 'sections', action: 'insert', data: block })
-				await dataChanged({ table: 'sections', action: 'upsert', data: original_sections })
-			}
-		})
-		update_page_preview()
+		const original = get(stores.sections)
+		const removed = original.find(({ id }) => id === block_id)
+		if (!removed) return
+		await change_blocks(original, original.filter(({ id }) => id !== block_id), { removed })
 	},
-	update: async (obj) => {
-		const current_page = _.cloneDeep(get(activePage.default))
-
-		await update_timeline({
-			doing: async () => {
-				activePage.set(obj)
-				await dataChanged({ table: 'pages', action: 'update', id: current_page.id, data: obj })
-			},
-			undoing: async () => {
-				activePage.set(current_page)
-				await dataChanged({
-					table: 'pages',
-					action: 'update',
-					id: current_page.id,
-					data: current_page
-				})
-			}
-		})
-		update_page_preview()
-	}
+	update: (obj, original = get(activePage.default)) => pages.update(original.id, obj, original)
 }
 
 export const pages = {
 	/** @param {{ details: { id: string, name: string, url: string, parent: string | null}, source: string | null }} new_page */
 	create: async ({ details, source = null }) => {
-		const original_pages = cloneDeep(get(stores.pages))
-
-		const source_page = find(original_pages, { id: source }) || Page()
-		const new_page = {
-			...source_page,
-			...details
-		}
-
-		let new_sections = []
-		if (source) {
-			const res = await dataChanged({
-				table: 'sections',
-				action: 'select',
-				match: { page: source }
-			})
-			new_sections = res?.map((section) => ({
-				...section,
-				id: createUUID(),
-				page: new_page.id
-			}))
-		}
+		const site_id = get(site).id
+		const source_page = get(stores.pages).find(({ id }) => id === source) || Page()
+		const new_page = { ...source_page, ...details, site: site_id, created_at: new Date().toISOString() }
+		const source_sections = source ? await dataChanged({
+			table: 'sections', action: 'select', match: { page: source }
+		}) : []
+		const new_sections = (source_sections || []).map((section) => ({
+			...section, id: createUUID(), page: new_page.id
+		}))
+		if (get(site).id !== site_id) return
 		await update_timeline({
 			doing: async () => {
-				stores.pages.update((store) => [...store, new_page])
 				await dataChanged({
-					table: 'pages',
-					action: 'insert',
-					data: {
-						...new_page,
-						site: get(site)['id'],
-						created_at: new Date().toISOString()
-					}
+					table: 'pages', action: 'restore_editor_pages',
+					data: { page_rows: [new_page], section_rows: new_sections }
 				})
-				await dataChanged({
-					table: 'sections',
-					action: 'insert',
-					data: new_sections
-				})
+				if (get(site).id === site_id) stores.pages.update((items) => [...items, new_page])
 			},
 			undoing: async () => {
-				stores.pages.set(original_pages)
-				await dataChanged({
-					table: 'sections',
-					action: 'delete',
-					match: { page: new_page.id }
+				const deleted = await dataChanged({
+					table: 'pages', action: 'remove_editor_pages', data: { page_id: new_page.id }
 				})
-				await dataChanged({ table: 'pages', action: 'delete', id: new_page.id })
+				if (get(site).id !== site_id) return
+				const removed = new Set(ids(deleted?.pages || [new_page]))
+				stores.pages.update((items) => items.filter(({ id }) => !removed.has(id)))
+				if (removed.has(get(activePageID))) await goto(`/${get(site).url}`)
 			}
 		})
 	},
 	delete: async (page_id) => {
-		const original_pages = cloneDeep(get(stores.pages))
-		const updated_pages = original_pages.filter(
-			(page) => page.id !== page_id && page.parent !== page_id
-		)
-		let deleted_sections = []
-		let deleted_pages = original_pages.filter(
-			(page) => page.id === page_id || page.parent === page_id
-		)
-
+		const site_id = get(site).id
+		const original = get(stores.pages).filter(({ id, parent }) => id === page_id || parent === page_id)
+		let deleted
 		await update_timeline({
 			doing: async () => {
-				stores.pages.set(updated_pages)
-
-				// Delete child pages
-				const child_pages = original_pages.filter((page) => page.parent === page_id)
-				if (child_pages.length > 0) {
-					await Promise.all(
-						child_pages.map(async (page) => {
-							const sections_to_delete = await dataChanged({
-								table: 'sections',
-								action: 'delete',
-								match: { page: page.id }
-							})
-							deleted_sections = sections_to_delete
-								? [...deleted_sections, ...sections_to_delete]
-								: deleted_sections
-							await dataChanged({ table: 'pages', action: 'delete', id: page.id })
-						})
-					)
-				}
-
-				// Delete page
-				const sections_to_delete = await dataChanged({
-					table: 'sections',
-					action: 'delete',
-					match: { page: page_id }
-				})
-				deleted_sections = sections_to_delete
-					? [...deleted_sections, ...sections_to_delete]
-					: deleted_sections
-				await dataChanged({ table: 'pages', action: 'delete', id: page_id })
-
-				// Go to home page if active page is deleted
-				if (get(activePageID) === page_id) {
-					await goto(`/${get(site)['url']}`)
-				}
+				deleted = await dataChanged({ table: 'pages', action: 'remove_editor_pages', data: { page_id } })
+					|| { pages: original, sections: [] }
+				if (get(site).id !== site_id) return
+				const removed = new Set(ids(deleted.pages))
+				stores.pages.update((items) => items.filter(({ id }) => !removed.has(id)))
+				if (removed.has(get(activePageID))) await goto(`/${get(site).url}`)
 			},
 			undoing: async () => {
-				stores.pages.set(original_pages)
-				await dataChanged({ table: 'pages', action: 'insert', data: deleted_pages })
-				await dataChanged({ table: 'sections', action: 'insert', data: deleted_sections })
+				await dataChanged({
+					table: 'pages', action: 'restore_editor_pages',
+					data: { page_rows: deleted.pages, section_rows: deleted.sections }
+				})
+				if (get(site).id === site_id) stores.pages.update((items) => [...items, ...deleted.pages])
 			}
 		})
 	},
-	update: async (page_id, obj) => {
-		const original_page = cloneDeep(get(stores.pages).find((page) => page.id === page_id))
-		const current_pages = cloneDeep(get(stores.pages))
-		const updated_pages = current_pages.map((page) =>
-			page.id === page_id ? { ...page, ...obj } : page
-		)
-		stores.pages.set(updated_pages)
-		await update_timeline({
-			doing: async () => {
-				stores.pages.set(updated_pages)
-				await dataChanged({ table: 'pages', action: 'update', id: page_id, data: obj })
-			},
-			undoing: async () => {
-				stores.pages.set(current_pages)
-				await dataChanged({ table: 'pages', action: 'update', id: page_id, data: original_page })
+	update: async (page_id, draft, baseline = get(stores.pages).find(({ id }) => id === page_id)) => {
+		const site_id = get(site).id
+		const original = cloneDeep(_.pick(baseline, Object.keys(draft)))
+		async function persist(expected, values) {
+			const saved = await save_draft('pages', page_id, expected, values)
+			if (get(site).id !== site_id) return
+			update_row(stores.pages, saved)
+			if (get(activePageID) === page_id) {
+				activePage.set(saved)
+				void update_page_preview()
 			}
+		}
+		await update_timeline({
+			doing: () => persist(original, draft),
+			undoing: () => persist(draft, original)
 		})
 	}
 }
 
-// temporarily disable preview page for non-index pages
-// in the future, we'll enable page previews with cloud compilation instead of storing previews
+// Stored previews are generated only for the home page.
+let preview_revision = 0
 export async function update_page_preview(page = get(activePage.default)) {
-	if (page.url === 'index') {
+	const revision = ++preview_revision
+	const site_id = get(site).id
+	if (page.url !== 'index') return
+	try {
 		const preview = await buildStaticPage({ page, no_js: true })
-		// await storageChanged({
-		// 	bucket: 'sites',
-		// 	action: 'upload',
-		// 	key: `${get(stores.site).id}/${page.id}/index.html`,
-		// 	file: preview.html,
-		// 	options: { upsert: true }
-		// })
+		if (revision !== preview_revision || get(site).id !== site_id || get(activePageID) !== page.id) return
 		await storageChanged({
 			bucket: 'sites',
 			action: 'upload',
-			key: `${get(stores.site).id}/preview.html`,
+			key: `${site_id}/preview.html`,
 			file: preview.html,
 			options: { upsert: true }
 		})
+	} catch (error) {
+		console.warn('Could not update the stored site preview', error)
 	}
-	// else {
-	//   await storageChanged({
-	//     bucket: 'sites',
-	//     action: 'upload',
-	//     key: `${get(stores.site).id}/${page.id}/index.html`,
-	//     file: preview.html,
-	//     options: { upsert: true }
-	//   })
-	// }
 }
 
 // Keep shared static values and per-instance values in their respective locale maps.
 export async function update_section_content(section, draft, properties = {}, original_symbol) {
 	const symbol = original_symbol || get(stores.symbols).find((item) => item.id === section.symbol)
-	const instance = get(stores.sections).find((item) => item.id === section.id) || section
+	const site_id = get(site).id
 	const previous_symbol = { content: cloneDeep(symbol.content) }
 	const previous_section = { content: cloneDeep(section.content) }
 	const next_symbol = { ...properties, content: cloneDeep(symbol.content || {}) }
-	const next_section = { content: cloneDeep(instance.content || {}) }
+	const next_section = { content: cloneDeep(section.content || {}) }
 	const fields = new Map((properties.fields || symbol.fields).map((field) => [field.key, field]))
 
 	for (const key of Object.keys(properties)) previous_symbol[key] = cloneDeep(symbol[key])
@@ -613,7 +361,7 @@ export async function update_section_content(section, draft, properties = {}, or
 	}
 
 	async function persist(expected_symbol, expected_section, updated_symbol, updated_section) {
-		await dataChanged({
+		const saved = await dataChanged({
 			table: 'sections',
 			action: 'save_block',
 			id: section.id,
@@ -626,12 +374,11 @@ export async function update_section_content(section, draft, properties = {}, or
 				updated_section
 			}
 		})
-		stores.symbols.update((items) =>
-			items.map((item) => item.id === symbol.id ? { ...item, ...updated_symbol } : item)
-		)
-		stores.sections.update((items) =>
-			items.map((item) => item.id === section.id ? { ...item, ...updated_section } : item)
-		)
+		if (get(site).id !== site_id) return
+		update_row(stores.symbols, saved?.symbol || { ...updated_symbol, id: symbol.id })
+		if (get(activePageID) === section.page) {
+			update_row(stores.sections, saved?.section || { ...updated_section, id: section.id })
+		}
 	}
 
 	await update_timeline({
@@ -641,291 +388,65 @@ export async function update_section_content(section, draft, properties = {}, or
 	update_page_preview()
 }
 
-export async function add_language(key) {
-	await update_timeline({
-		doing: async () => {
-			site_content.update((s) => ({
-				...s,
-				[key]: s['en']
-			}))
+async function change_language(language, operation) {
+	const site_id = get(site).id
+	let change
+	const before = new Map()
+	const after = new Map()
 
-			stores.pages.update((store) =>
-				store.map((page) => ({
-					...page,
-					content: {
-						...page.content,
-						[key]: page.content['en']
-					}
-				}))
-			)
-
-			stores.symbols.update((store) =>
-				store.map((symbol) => ({
-					...symbol,
-					content: {
-						...symbol.content,
-						[key]: symbol.content['en']
-					}
-				}))
-			)
-
-			stores.sections.update((store) =>
-				store.map((section) => ({
-					...section,
-					content: {
-						...section.content,
-						[key]: section.content['en']
-					}
-				}))
-			)
-
-			// add language to page, site, and sections content
-			await Promise.all([
-				await dataChanged({
-					table: 'sites',
-					action: 'update',
-					id: get(site)['id'],
-					data: {
-						content: {
-							...get(site).content,
-							[key]: get(site).content['en']
-						}
-					}
-				}),
-				...get(stores.symbols).map(async (symbol) => {
-					await dataChanged({
-						table: 'symbols',
-						action: 'update',
-						id: symbol.id,
-						data: {
-							content: {
-								...symbol.content,
-								[key]: symbol.content['en']
-							}
-						}
-					})
-				}),
-				...get(stores.pages).map(async (page) => {
-					await dataChanged({
-						table: 'sections',
-						action: 'select',
-						match: { page: page.id },
-						order: ['index', { ascending: true }]
-					}).then(async (all_sections) => {
-						all_sections.map(async (section) => {
-							await dataChanged({
-								table: 'sections',
-								action: 'update',
-								id: section.id,
-								data: {
-									content: {
-										...section.content,
-										[key]: section.content['en']
-									}
-								}
-							})
-						})
-					}),
-						await dataChanged({
-							table: 'pages',
-							action: 'update',
-							id: page.id,
-							data: {
-								content: {
-									...page.content,
-									[key]: page.content['en']
-								}
-							}
-						})
-				})
-			])
-		},
-		undoing: async () => {
-			locale.set('en')
-
-			site_content.update((s) => {
-				delete s[key]
-				return s
-			})
-
-			stores.pages.update((store) =>
-				store.map((page) => {
-					delete page.content[key]
-					return page
-				})
-			)
-
-			stores.sections.update((store) =>
-				store.map((section) => {
-					delete section.content[key]
-					return section
-				})
-			)
-
-			stores.symbols.update((store) =>
-				store.map((symbol) => {
-					delete symbol.content[key]
-					return symbol
-				})
-			)
-
-			await Promise.all([
-				await dataChanged({
-					table: 'sites',
-					action: 'update',
-					id: get(site)['id'],
-					data: {
-						content: get(site_content)
-					}
-				}),
-				...get(stores.sections).map(async (section) => {
-					await dataChanged({
-						table: 'sections',
-						action: 'update',
-						id: section.id,
-						data: {
-							content: section.content
-						}
-					})
-				}),
-				...get(stores.pages).map(async (page) => {
-					await dataChanged({
-						table: 'sections',
-						action: 'select',
-						match: { page: page.id },
-						order: ['index', { ascending: true }]
-					}).then(async (all_sections) => {
-						all_sections.map(async (section) => {
-							delete section.content[key]
-							await dataChanged({
-								table: 'sections',
-								action: 'update',
-								id: section.id,
-								data: {
-									content: section.content
-								}
-							})
-						})
-					})
-
-					await dataChanged({
-						table: 'pages',
-						action: 'update',
-						id: page.id,
-						data: {
-							content: page.content
-						}
-					})
-				})
-			])
+	function hydrate_language(data, undo, first_save) {
+		const change_content = (row) => {
+			const content = { ...row.content }
+			if (first_save) {
+				before.set(row.id, content[language])
+				after.set(row.id, operation === 'add' ? cloneDeep(content.en || {}) : undefined)
+			}
+			const value = (undo ? before : after).get(row.id)
+			if (value === undefined) delete content[language]
+			else content[language] = value
+			return { ...row, content }
 		}
-	})
-}
 
-export async function delete_language(key) {
-	locale.set('en')
+		if (data) {
+			update_site({ content: data.site.content })
+			stores.pages.set(data.pages)
+			stores.symbols.set(data.symbols)
+			stores.sections.set(data.sections.filter(({ page }) => page === get(activePageID)))
+		} else {
+			update_site(change_content(get(site)))
+			for (const store of [stores.pages, stores.symbols, stores.sections]) {
+				store.update((items) => items.map(change_content))
+			}
+		}
 
-	const original = {
-		site_content: _.cloneDeep(get(site_content)),
-		pages: _.cloneDeep(get(stores.pages)),
-		sections: _.cloneDeep(get(stores.sections)),
-		symbols: _.cloneDeep(get(stores.symbols))
+		const current = get(stores.pages).find(({ id }) => id === get(activePageID))
+		if (current) activePage.set(current)
+		if (!Object.hasOwn(get(site_content), get(locale))) locale.set('en')
 	}
 
-	update_timeline({
-		doing: async () => {
-			site_content.update((s) => {
-				delete s[key]
-				return s
-			})
+	let applied = false
+	async function persist(undo) {
+		const result = await dataChanged({
+			table: 'sites', action: 'change_site_language',
+			data: {
+				site_id, language, operation: applied ? 'restore' : operation,
+				expected: (undo ? change?.after : change?.before) ?? null,
+				replacement: (undo ? change?.before : change?.after) ?? null
+			}
+		})
+		if (!applied) change = result
+		if (get(site).id === site_id) hydrate_language(result?.data, undo, !applied)
+		applied = true
+	}
 
-			stores.pages.update((store) =>
-				store.map((page) => {
-					delete page.content[key]
-					return page
-				})
-			)
-
-			stores.sections.update((store) =>
-				store.map((section) => {
-					delete section.content[key]
-					return section
-				})
-			)
-
-			stores.symbols.update((store) =>
-				store.map((symbol) => {
-					delete symbol.content[key]
-					return symbol
-				})
-			)
-
-			await Promise.all([
-				await dataChanged({
-					table: 'sites',
-					action: 'update',
-					id: get(site)['id'],
-					data: {
-						content: get(site_content)
-					}
-				}),
-				...get(stores.sections).map(async (section) => {
-					await dataChanged({
-						table: 'sections',
-						action: 'update',
-						id: section.id,
-						data: {
-							content: section.content
-						}
-					})
-				}),
-				...get(stores.pages).map(async (page) => {
-					await dataChanged({
-						table: 'pages',
-						action: 'update',
-						id: page.id,
-						data: {
-							content: page.content
-						}
-					})
-				})
-			])
-		},
-		undoing: async () => {
-			site_content.set(original.site_content)
-			stores.pages.set(original.pages)
-			stores.sections.set(original.sections)
-			stores.symbols.set(original.symbols)
-
-			await Promise.all([
-				await dataChanged({
-					table: 'sites',
-					action: 'update',
-					id: get(site)['id'],
-					data: {
-						content: get(site_content)
-					}
-				}),
-				await dataChanged({
-					table: 'sections',
-					action: 'upsert',
-					data: get(stores.sections).map((section) => ({
-						id: section.id,
-						content: section.content
-					}))
-				}),
-				await dataChanged({
-					table: 'pages',
-					action: 'upsert',
-					data: get(stores.pages).map((page) => ({
-						id: page.id,
-						content: page.content
-					}))
-				})
-			])
-		}
+	await update_timeline({
+		doing: () => persist(false),
+		undoing: () => persist(true)
 	})
 }
+
+export const add_language = (key) => change_language(key, 'add')
+export const delete_language = (key) => change_language(key, 'remove')
 
 export async function set_language(loc) {
 	locale.set(loc)

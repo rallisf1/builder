@@ -7,11 +7,20 @@
 	import PageForm from './PageForm.svelte'
 
 	async function create_page(new_page) {
-		await actions.create(new_page)
+		try {
+			await actions.create(new_page)
+			creating_page = false
+		} catch (error) {
+			window.alert(error.message)
+		}
 	}
 
 	async function delete_page(page_id) {
-		actions.delete(page_id)
+		try {
+			await actions.delete(page_id)
+		} catch (error) {
+			window.alert(error.message)
+		}
 	}
 
 	let creating_page = false
@@ -34,7 +43,6 @@
 		<li>
 			<PageForm
 				on:create={({ detail: new_page }) => {
-					creating_page = false
 					create_page(new_page)
 				}}
 			/>

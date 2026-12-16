@@ -2,7 +2,7 @@
 	import { createEventDispatcher } from 'svelte'
 	const dispatch = createEventDispatcher()
 	import { autosize } from '$lib/autosize'
-	import { convert_markdown_to_html } from '$lib/utils'
+	import { render_markdown } from '$lib/utils'
 
 	export let field
 
@@ -28,8 +28,8 @@
 		if (field.default === field.value.markdown) target.select()
 	}
 
-	async function parseContent(markdown) {
-		field.value.html = await convert_markdown_to_html(markdown)
+	function parseContent(markdown) {
+		field.value.html = render_markdown(markdown)
 		field.value.markdown = markdown
 		dispatch('input')
 	}

@@ -27,7 +27,14 @@
 
 	$: $userRole = role
 
-	hydrate_active_data(data)
+	let loaded_site
+	$: if (data) hydrate(data)
+
+	function hydrate(next) {
+		if (browser && loaded_site && loaded_site !== next.site.id && $modal.type) modal.hide()
+		loaded_site = next.site.id
+		hydrate_active_data(next)
+	}
 
 	$: activeModal = getActiveModal($modal.type)
 	function getActiveModal(modalType) {

@@ -28,8 +28,8 @@ export function update(props) {
 	if (props.content) {
 		content.set(props.content);
 	}
-	if (props.active_deployment) {
-		active_deployment.set(props.active_deployment);
+	if (Object.hasOwn(props, 'active_deployment')) {
+		active_deployment.set(props.active_deployment ?? null);
 	}
 }
 

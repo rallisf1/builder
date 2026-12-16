@@ -24,7 +24,7 @@
 	export let parent_urls = []
 
 	const site_url = window.location.pathname.split('/')[1]
-	const full_url = parent
+	$: full_url = parent
 		? `/${site_url}/${parent_urls.join('/')}/${page.url}`
 		: `/${site_url}/${page.url}`
 
@@ -44,7 +44,7 @@
 	 * @param {{ name?: string, url?: string }} args
 	 */
 	function edit_page(args) {
-		actions.update(page.id, args)
+		void actions.update(page.id, args).catch((error) => window.alert(error.message))
 	}
 </script>
 

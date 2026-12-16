@@ -36,9 +36,10 @@
 		loading = true
 		deployment_error = ''
 		try {
-			const bundle = await deploy({ site_id: $site.id, mode: 'zip' })
-			downloadBlob(bundle, `${$site.name}.zip`)
-			modal.hide()
+			const { id, name } = $site
+			const bundle = await deploy({ site_id: id, mode: 'zip' })
+			downloadBlob(bundle, `${name}.zip`)
+			if ($site.id === id) modal.hide()
 		} catch (error) {
 			deployment_error = error.message
 		} finally {
@@ -99,7 +100,9 @@
 		loading = true
 		deployment_error = ''
 		try {
-			const deployment = await deploy({ site_id: $site.id, repo_name: name, provider }, create_repo)
+			const site_id = $site.id
+			const deployment = await deploy({ site_id, repo_name: name, provider }, create_repo)
+			if ($site.id !== site_id) return
 			$active_deployment = deployment
 			stage = 'ACTIVE__DEPLOYED'
 		} catch (error) {

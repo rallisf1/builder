@@ -1,6 +1,7 @@
 <script>
 	import _ from 'lodash-es'
-	import { tick } from 'svelte'
+	import { onDestroy, tick } from 'svelte'
+	import { browser } from '$app/environment'
 	import { fade } from 'svelte/transition'
 	import { flip } from 'svelte/animate'
 	import ComponentNode from './Layout/ComponentNode.svelte'
@@ -22,7 +23,7 @@
 	} from '../../stores/app/activePage'
 	import sections from '../../stores/data/sections'
 	import symbols from '../../stores/data/symbols'
-	import { processCode, processCSS, wrapInStyleTags } from '../../utils'
+	import { processCode, processCSS } from '../../utils'
 	import { getPageData } from '../../stores/helpers'
 	import { realtimeChanged } from '$lib/database'
 
@@ -47,29 +48,29 @@
 	}
 
 	const cached = { pageCode: null, siteCode: null }
-	let latest_run
-	$: set_page_html($pageCode, $siteCode)
+	let latest_run = 0
+	let head_nodes = []
+	let preview_style
+	$: if (browser) set_page_html($pageCode, $siteCode)
 	async function set_page_html(pageCode, siteCode) {
 		if (isEqual(pageCode, cached.pageCode) && isEqual(siteCode, cached.siteCode)) return
 
-		const this_run = Date.now()
+		const this_run = ++latest_run
 
 		cached.pageCode = cloneDeep(pageCode)
 		cached.siteCode = cloneDeep(siteCode)
-		const css = await processCSS(siteCode.css + pageCode.css)
+		const css = (await processCSS(siteCode.css + pageCode.css)) || ''
+		if (latest_run !== this_run) return
 
-		// workaround to prevent older css from overwriting newer css
-		if (latest_run > this_run) return
-		latest_run = this_run
+		preview_style ??= document.createElement('style')
+		preview_style.textContent = css
+		if (!preview_style.isConnected) document.head.appendChild(preview_style)
 
 		const data = getPageData({})
 		const [head, below] = await Promise.all([
 			processCode({
 				component: {
-					html: `<svelte:head>
-            ${siteCode.html.head}${pageCode.html.head}
-            ${wrapInStyleTags(css)}
-          </svelte:head>`,
+					html: `<svelte:head>${siteCode.html.head}${pageCode.html.head}</svelte:head>`,
 					css: '',
 					js: '',
 					data
@@ -84,8 +85,10 @@
 				}
 			})
 		])
+		if (latest_run !== this_run) return
 		if (!head.error) {
 			append_to_head(head.head)
+			document.head.appendChild(preview_style)
 		} else {
 			console.warn(head.error)
 		}
@@ -94,20 +97,24 @@
 
 	$: page_is_empty = $sections.length === 0
 
-	async function lock_block(block_id) {
-		realtimeChanged({
-			active_block: block_id
-		})
+	let active_block
+	function lock_block(block_id) {
+		active_block = block_id
+		void realtimeChanged({ active_block })
 	}
 
-	function unlock_block() {
-		// workaround to prevent issue when unlocking immediately before locking when switching from one block to another
-		setTimeout(() => {
-			realtimeChanged({
-				active_block: null
-			})
-		}, 100)
+	function unlock_block(block_id) {
+		if (active_block !== block_id) return
+		active_block = null
+		void realtimeChanged({ active_block })
 	}
+
+	onDestroy(() => {
+		latest_run++
+		for (const node of head_nodes) node.remove()
+		preview_style?.remove()
+		if (active_block) unlock_block(active_block)
+	})
 
 	let draggable_sections = $sections.map((s) => ({ ...s, _drag_id: s.id }))
 	$: refresh_sections($sections)
@@ -144,17 +151,24 @@
 		}
 	}
 
-	async function finalize_dnd() {
+	async function change_blocks_in_editor(operation) {
 		moving = true
-		if (dragged_symbol.is_primo_block) {
-			active_page.add_primo_block(dragged_symbol, dragged_symbol.index)
-		} else {
-			active_page.add_block(dragged_symbol, dragged_symbol.index)
+		hide_block_toolbar()
+		try {
+			await operation()
+		} catch (error) {
+			window.alert(error.message)
+		} finally {
+			refresh_sections()
+			setTimeout(() => { moving = false }, 300)
 		}
-		refresh_sections()
-		setTimeout(() => {
-			moving = false
-		}, 300)
+	}
+
+	async function finalize_dnd() {
+		const block = dragged_symbol
+		if (!block) return
+		await change_blocks_in_editor(() => block.is_primo_block
+			? active_page.add_primo_block(block, block.index) : active_page.add_block(block, block.index))
 	}
 
 	let hovered_block = null
@@ -211,6 +225,7 @@
 						icon: 'fas fa-check',
 						label: 'Save',
 						onclick: async () => {
+							if (active_block !== block.id) return
 							unlock_block(block.id)
 							modal.hide()
 						}
@@ -228,6 +243,8 @@
 
 	// using instead of <svelte:head> to enable script tags
 	function append_to_head(code) {
+		for (const node of head_nodes) node.remove()
+		head_nodes = []
 		// Create a temporary container to hold the parsed HTML
 		const tempContainer = document.createElement('div')
 		tempContainer.innerHTML = code
@@ -242,10 +259,10 @@
 				Array.from(child.attributes).forEach((attr) => {
 					script.setAttribute(attr.name, attr.value)
 				})
-				document.head.appendChild(script)
+				head_nodes.push(document.head.appendChild(script))
 			} else {
 				// Append other elements directly
-				document.head.appendChild(child)
+				head_nodes.push(document.head.appendChild(child))
 			}
 		})
 	}
@@ -256,35 +273,13 @@
 	<BlockToolbar
 		bind:node={block_toolbar_element}
 		id={hovered_block.id}
-		i={hovered_block.index}
-		on:delete={async () => {
-			active_page.delete_block(hovered_block.id)
-			refresh_sections()
-		}}
-		on:duplicate={() => {
-			active_page.duplicate_block(hovered_block.id)
-			refresh_sections()
-		}}
+		i={$sections.findIndex(({ id }) => id === hovered_block.id)}
+		on:delete={() => change_blocks_in_editor(() => active_page.delete_block(hovered_block.id))}
+		on:duplicate={() => change_blocks_in_editor(() => active_page.duplicate_block(hovered_block.id))}
 		on:edit-code={() => edit_component(hovered_block, true)}
 		on:edit-content={() => edit_component(hovered_block)}
-		on:moveUp={async () => {
-			moving = true
-			hide_block_toolbar()
-			active_page.move_block(hovered_block, hovered_block.index - 1)
-			refresh_sections()
-			setTimeout(() => {
-				moving = false
-			}, 300)
-		}}
-		on:moveDown={async () => {
-			moving = true
-			hide_block_toolbar()
-			active_page.move_block(hovered_block, hovered_block.index + 1)
-			refresh_sections()
-			setTimeout(() => {
-				moving = false
-			}, 300)
-		}}
+		on:moveUp={() => change_blocks_in_editor(() => active_page.move_block(hovered_block, -1))}
+		on:moveDown={() => change_blocks_in_editor(() => active_page.move_block(hovered_block, 1))}
 	/>
 {/if}
 

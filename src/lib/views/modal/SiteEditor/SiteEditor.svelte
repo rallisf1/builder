@@ -25,13 +25,12 @@
 	import { active_site } from '../../../stores/actions'
 	import site, {
 		content as site_content,
-		code as site_code,
 		fields as site_fields
 	} from '../../../stores/data/site'
 	import { showingIDE } from '../../../stores/app'
 	import { tick } from 'svelte'
 
-	let local_code = cloneDeep($site_code)
+	const original = cloneDeep($site)
 	let local_content = cloneDeep($site_content)
 	let local_fields = cloneDeep($site_fields).map((field) => ({
 		...field,
@@ -138,15 +137,11 @@
 		}
 	}
 
-	function saveLocalValue(property, value) {
-		local_code[property] = value
-	}
-
 	let loading = false
 
 	// bind raw code to code editor
-	let rawHTML = local_code.html.head
-	let rawCSS = local_code.css
+	let rawHTML = original.code.html.head
+	let rawCSS = original.code.css
 
 	// changing code triggers compilation
 	$: $autoRefresh &&
@@ -162,36 +157,30 @@
 
 	let compilationError // holds compilation error
 
-	let disableSave = false
+	let saving = false
+	let preview_revision = 0
+
 	async function compileComponentCode({ html, css }) {
-		disableSave = true
+		const revision = ++preview_revision
 		loading = true
-
-		saveLocalValue('html', html)
-		saveLocalValue('css', css)
-
-		await compile()
-		disableSave = compilationError
-		await setTimeout(() => {
-			loading = false
-		}, 200)
-
-		async function compile() {
-			preview = (
-				await buildStaticPage({
-					site: {
-						...$site,
-						code: {
-							...local_code,
-							html: {
-								head: html,
-								below: '' // TODO
-							}
-						},
-						content: local_content
-					}
-				})
-			)?.html
+		compilationError = undefined
+		try {
+			const result = await buildStaticPage({
+				site: {
+					...$site,
+					code: {
+						...original.code,
+						css,
+						html: { ...original.code.html, head: html }
+					},
+					content: local_content
+				}
+			})
+			if (revision === preview_revision) preview = result?.html
+		} catch (error) {
+			if (revision === preview_revision) compilationError = error.message
+		} finally {
+			if (revision === preview_revision) loading = false
 		}
 	}
 
@@ -208,40 +197,33 @@
 		}
 	]
 
-	let previewUpToDate = false
-	$: rawHTML, rawCSS, (previewUpToDate = false) // reset when code changes
-
 	async function refreshPreview() {
 		await compileComponentCode({
 			html: rawHTML,
 			css: rawCSS
 		})
-		previewUpToDate = true
 	}
 
 	async function saveComponent() {
-		if (!previewUpToDate) {
-			await refreshPreview()
-		}
-
-		const Final = {
-			code: {
-				...local_code,
-				html: {
-					head: local_code.html,
-					below: ''
-				}
-			},
-			content: local_content,
-			fields: _.cloneDeep(fields).map((field) => {
-				delete field.value
-				return field
-			})
-		}
-
-		if (!disableSave) {
-			active_site.update(Final)
+		if (saving) return
+		saving = true
+		try {
+			await tick()
+			const Final = {
+				code: {
+					...original.code,
+					css: rawCSS,
+					html: { ...original.code.html, head: rawHTML }
+				},
+				content: cloneDeep(local_content),
+				fields: cloneDeep(fields).map(({ value, ...field }) => field)
+			}
+			await active_site.update(Final, original)
 			modal.hide()
+		} catch (error) {
+			window.alert(error.message)
+		} finally {
+			saving = false
 		}
 	}
 </script>
@@ -261,7 +243,7 @@
 		icon: 'material-symbols:save',
 		label: 'Save',
 		onclick: saveComponent,
-		disabled: disableSave
+		disabled: saving
 	}}
 >
 	<div slot="title">

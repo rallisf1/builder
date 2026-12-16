@@ -32,35 +32,37 @@
 
 	async function encodeImageFileAsURL({ target }) {
 		loading = true
-		const { files } = target
-		if (files.length > 0) {
-			const image = files[0]
+		try {
+			const { files } = target
+			if (files.length > 0) {
+				const image = files[0]
 
-			// const compressed = await imageCompression(image, {
-			// 	maxSizeMB: 0.5
-			// })
-			let size = new Blob([image]).size
+				// const compressed = await imageCompression(image, {
+				// 	maxSizeMB: 0.5
+				// })
+				let size = new Blob([image]).size
 
-			const key = `${$site.id}/${image.lastModified + image.name}`
-			const url = await storageChanged({
-				bucket: 'images',
-				action: 'upload',
-				key,
-				file: image
-			})
-
-			if (url) {
-				imagePreview = url
-
-				setValue({
-					url,
-					size: Math.round(size / 1000)
+				const key = `${$site.id}/${image.lastModified + image.name}`
+				const url = await storageChanged({
+					bucket: 'images',
+					action: 'upload',
+					key,
+					file: image
 				})
 
-				loading = false
-			} else {
-				loading = false
+				if (url) {
+					imagePreview = url
+
+					setValue({
+						url,
+						size: Math.round(size / 1000)
+					})
+				}
 			}
+		} catch (error) {
+			window.alert(error.message)
+		} finally {
+			loading = false
 		}
 	}
 

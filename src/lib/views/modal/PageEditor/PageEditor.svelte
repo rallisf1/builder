@@ -24,14 +24,13 @@
 	import { modal } from '../../../stores/app'
 	import { active_page } from '../../../stores/actions'
 	import activePage, {
-		code as pageCode,
 		fields as pageFields,
 		content as pageContent
 	} from '../../../stores/app/activePage'
 	import { showingIDE } from '../../../stores/app'
 	import { tick } from 'svelte'
 
-	let local_code = cloneDeep($pageCode)
+	const original = cloneDeep($activePage)
 	let local_content = cloneDeep($pageContent)
 	let local_fields = cloneDeep($pageFields).map((field) => ({
 		...field,
@@ -138,16 +137,12 @@
 		}
 	}
 
-	function saveLocalValue(property, value) {
-		local_code[property] = value
-	}
-
 	let loading = false
 
 	// bind raw code to code editor
-	let rawHTML = local_code.html.head
-	let rawCSS = local_code.css
-	let rawJS = local_code.js
+	let rawHTML = original.code.html.head
+	let rawCSS = original.code.css
+	let rawJS = original.code.js
 
 	// changing code triggers compilation
 	$: $autoRefresh &&
@@ -179,42 +174,32 @@
 	//   else return field
 	// })
 
-	let disableSave = false
+	let saving = false
+	let preview_revision = 0
+
 	async function compileComponentCode({ html, css, js }) {
-		disableSave = true
+		const revision = ++preview_revision
 		loading = true
-
-		saveLocalValue('html', html)
-		saveLocalValue('css', css)
-		saveLocalValue('js', js)
-
-		await compile()
-		disableSave = compilationError
-		await setTimeout(() => {
-			loading = false
-		}, 200)
-
-		async function compile() {
-			preview = (
-				await buildStaticPage({
-					page: {
-						...$activePage,
-						code: {
-							...local_code,
-							html: {
-								head: html,
-								below: '' // TODO
-							}
-						},
-						content: local_content
-					}
-				})
-			)?.html
+		compilationError = undefined
+		try {
+			const result = await buildStaticPage({
+				page: {
+					...$activePage,
+					code: {
+						...original.code,
+						css, js,
+						html: { ...original.code.html, head: html }
+					},
+					content: local_content
+				}
+			})
+			if (revision === preview_revision) preview = result?.html
+		} catch (error) {
+			if (revision === preview_revision) compilationError = error.message
+		} finally {
+			if (revision === preview_revision) loading = false
 		}
 	}
-
-	let previewUpToDate = false
-	$: rawHTML, rawCSS, rawJS, (previewUpToDate = false) // reset when code changes
 
 	async function refreshPreview() {
 		await compileComponentCode({
@@ -222,32 +207,29 @@
 			css: rawCSS,
 			js: rawJS
 		})
-		previewUpToDate = true
 	}
 
 	async function saveComponent() {
-		if (!previewUpToDate) {
-			await refreshPreview()
-		}
-
-		const Final = {
-			code: {
-				...local_code,
-				html: {
-					head: local_code.html,
-					below: ''
-				}
-			},
-			content: local_content,
-			fields: _.cloneDeep(fields).map((field) => {
-				delete field.value
-				return field
-			})
-		}
-
-		if (!disableSave) {
-			active_page.update(Final)
+		if (saving) return
+		saving = true
+		try {
+			await tick()
+			const Final = {
+				code: {
+					...original.code,
+					css: rawCSS,
+					js: rawJS,
+					html: { ...original.code.html, head: rawHTML }
+				},
+				content: cloneDeep(local_content),
+				fields: cloneDeep(fields).map(({ value, ...field }) => field)
+			}
+			await active_page.update(Final, original)
 			modal.hide()
+		} catch (error) {
+			window.alert(error.message)
+		} finally {
+			saving = false
 		}
 	}
 </script>
@@ -268,7 +250,7 @@
 			icon: 'material-symbols:save',
 			label: 'Save',
 			onclick: saveComponent,
-			disabled: disableSave
+			disabled: saving
 		}}
 	>
 		<div slot="title">

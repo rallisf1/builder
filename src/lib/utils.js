@@ -1,5 +1,7 @@
 import _, { capitalize as _capitalize } from "lodash-es";
 import { processors } from './component'
+import Showdown from 'showdown'
+import showdownHighlight from 'showdown-highlight'
 
 const componentsCache = new Map();
 export async function processCode({ component, buildStatic = true, format = 'esm', locale = 'en', hydrated = true, ignoreCachedData = false }) {
@@ -70,31 +72,16 @@ export function wrapInStyleTags(css, id) {
 
 export { getEmptyValue } from './field-content.js'
 
-let converter, showdown, showdown_highlight
+const converter = new Showdown.Converter({ extensions: [showdownHighlight()] })
+
 export async function convert_html_to_markdown(html) {
-  if (converter) {
-    return converter.makeMarkdown(html)
-  } else {
-    const modules = await Promise.all([import('showdown'), import('showdown-highlight')])
-    showdown = modules[0].default
-    showdown_highlight = modules[1].default
-    converter = new showdown.Converter({
-      extensions: [showdown_highlight()]
-    })
-    return converter.makeMarkdown(html)
-  }
+  return converter.makeMarkdown(html)
+}
+
+export function render_markdown(markdown) {
+  return converter.makeHtml(markdown)
 }
 
 export async function convert_markdown_to_html(markdown) {
-  if (converter) {
-    return converter.makeHtml(markdown)
-  } else {
-    const modules = await Promise.all([import('showdown'), import('showdown-highlight')])
-    showdown = modules[0].default
-    showdown_highlight = modules[1].default
-    converter = new showdown.Converter({
-      extensions: [showdown_highlight()]
-    })
-    return converter.makeHtml(markdown)
-  }
+  return render_markdown(markdown)
 }

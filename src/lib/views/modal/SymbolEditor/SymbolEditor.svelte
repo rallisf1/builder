@@ -235,7 +235,7 @@
 					code: local_code,
 					content: local_content,
 					fields: fields.map(({ value, ...field }) => field)
-				})
+				}, local_component)
 			} catch (error) {
 				window.alert(error.message)
 				return

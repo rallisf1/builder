@@ -64,25 +64,30 @@
 	async function uploadImage(image) {
 		loading = true
 
-		const key = `${$site.id}/${image.lastModified + image.name}`
-		const url = await storageChanged({
-			bucket: 'images',
-			action: 'upload',
-			key,
-			file: image
-		})
-
-		if (url) {
-			imagePreview = url
-			set_url(url)
-			set_options({
-				original_type: field.options.original_type || image.type.replace('image/', ''),
-				type: image.type.replace('image/', ''),
-				size: Math.round(image.size / 1000)
+		try {
+			const key = `${$site.id}/${image.lastModified + image.name}`
+			const url = await storageChanged({
+				bucket: 'images',
+				action: 'upload',
+				key,
+				file: image
 			})
-			dispatch('input', field)
+
+			if (url) {
+				imagePreview = url
+				set_url(url)
+				set_options({
+					original_type: field.options.original_type || image.type.replace('image/', ''),
+					type: image.type.replace('image/', ''),
+					size: Math.round(image.size / 1000)
+				})
+				dispatch('input', field)
+			}
+		} catch (error) {
+			window.alert(error.message)
+		} finally {
+			loading = false
 		}
-		loading = false
 	}
 
 	let imagePreview = field.value.url || ''

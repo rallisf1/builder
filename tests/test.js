@@ -3,7 +3,6 @@ import { expect, test } from '@playwright/test'
 
 test('Navigates to root-level page', async ({ page }) => {
 	await page.goto('/theme-nonprofit')
-	await page.waitForSelector('.spinner-container', { state: 'detached' })
 	await page.locator('#toolbar--pages').click()
 	await page.getByRole('link', { name: 'About /about', exact: true }).click()
 	await expect(page).toHaveURL('/theme-nonprofit/about')
@@ -11,7 +10,6 @@ test('Navigates to root-level page', async ({ page }) => {
 
 test('Navigates to child-level page', async ({ page }) => {
 	await page.goto('/theme-nonprofit')
-	await page.waitForSelector('.spinner-container', { state: 'detached' })
 	await page.locator('#toolbar--pages').click()
 	await page.getByRole('link', { name: 'Blog Post /blog-post', exact: true }).click()
 	await expect(page).toHaveURL('/theme-nonprofit/blog/blog-post')
@@ -33,17 +31,18 @@ test('Edits Site CSS', async ({ page, context }) => {
 	})
 
 	await page.goto('/theme-minimal')
-	await page.waitForSelector('.spinner-container', { state: 'detached' })
 	await page.getByRole('button', { name: 'Site', exact: true }).click()
 	await page.getByRole('button', { name: 'Code', exact: true }).click()
-	await page.locator('.codemirror-container.css .cm-content').fill('#page { font-size: 80px; }')
+	const editor = page.locator('.codemirror-container.css .cm-content')
+	await editor.press('ControlOrMeta+a')
+	await page.keyboard.insertText('#page { font-size: 80px; }')
+	await expect(editor).toHaveText('#page { font-size: 80px; }')
 	await page.getByRole('button', { name: 'Save', exact: true }).click()
 	await expect(page.locator('#page')).toHaveCSS('font-size', '80px')
 })
 
 test('Creates a new page', async ({ page }) => {
 	await page.goto('/theme-nonprofit')
-	await page.waitForSelector('.spinner-container', { state: 'detached' })
 	await page.locator('#toolbar--pages').click()
 	await page.getByRole('button', { name: 'Create Page', exact: true }).click()
 	await page.getByRole('textbox', { name: 'Page Name', exact: true }).fill('Blank Page')
@@ -52,4 +51,9 @@ test('Creates a new page', async ({ page }) => {
 	await source.selectOption({ label: 'Blank' })
 	await page.locator('form').filter({ has: source }).getByRole('button').click()
 	await expect(page.getByRole('link', { name: 'Blank Page /blank-page', exact: true })).toBeVisible()
+
+	await page.getByRole('button', { name: 'Create Page', exact: true }).click()
+	await page.getByRole('textbox', { name: 'Page Name', exact: true }).fill('Blank Page')
+	await expect(page.getByText('That page URL is already in use.', { exact: true })).toBeVisible()
+	await expect(page.locator('form').filter({ has: source }).getByRole('button')).toBeDisabled()
 })

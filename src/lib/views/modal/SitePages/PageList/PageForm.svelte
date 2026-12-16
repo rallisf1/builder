@@ -17,7 +17,8 @@
   let new_page_name = ''
   let new_page_url = ''
   let new_page_source = $active_page_id
-  $: page_creation_disabled = !new_page_name || !new_page_url
+  $: duplicate_url = $pages.some((sibling) => sibling.url === new_page_url && sibling.parent === (page?.id ?? null))
+  $: page_creation_disabled = !new_page_name || !new_page_url || duplicate_url
 
   let page_label_edited = false
   $: new_page_url = page_label_edited
@@ -33,11 +34,9 @@
 </script>
 
 <form
-  on:submit|preventDefault={() =>
-    dispatch('create', {
-      details: new_page_details,
-      source: new_page_source,
-    })}
+  on:submit|preventDefault={() => {
+    if (!page_creation_disabled) dispatch('create', { details: new_page_details, source: new_page_source })
+  }}
   in:fade={{ duration: 100 }}
 >
   <TextInput
@@ -65,6 +64,7 @@
       ]}
     />
   </div>
+  {#if duplicate_url}<span role="alert">That page URL is already in use.</span>{/if}
   <button disabled={page_creation_disabled}>
     <Icon icon="akar-icons:check" />
   </button>

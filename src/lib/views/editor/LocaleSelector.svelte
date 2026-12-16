@@ -83,7 +83,7 @@
 								{Language_Name(languageID)} ({languageID})
 							</button>
 							{#if languageID !== 'en'}
-								<button class="remove" on:click={() => delete_language(languageID)}>
+								<button class="remove" on:click={() => delete_language(languageID).catch((error) => window.alert(error.message))}>
 									<Icon icon="bi:x" />
 								</button>
 							{/if}
@@ -114,9 +114,13 @@
 					<div class="language-list">
 						{#each filtered_available_languages as loc}
 							<button
-								on:click={() => {
-									add_language(loc.key)
-									addingLanguage = false
+								on:click={async () => {
+									try {
+										await add_language(loc.key)
+										addingLanguage = false
+									} catch (error) {
+										window.alert(error.message)
+									}
 								}}
 								class="option"
 								class:active={loc.key === $locale}

@@ -64,6 +64,7 @@
 		}
 	}
 
+	const original_component = cloneDeep(component)
 	const symbol = cloneDeep($symbols.find((s) => s.id === component.symbol))
 
 	let local_code = cloneDeep(symbol.code)
@@ -244,7 +245,7 @@
 		if (!disable_save) {
 			disable_save = true
 			try {
-				await actions.update_section_content(component, local_content, $userRole === 'DEV' ? {
+				await actions.update_section_content(original_component, local_content, $userRole === 'DEV' ? {
 					code: local_code,
 					fields: fields.map(({ value, ...field }) => field)
 				} : {}, symbol)

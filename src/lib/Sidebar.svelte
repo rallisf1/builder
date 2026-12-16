@@ -19,12 +19,12 @@
 
 	async function create_symbol() {
 		const symbol = Symbol({ site: $site.id })
-		symbol_actions.create(symbol)
+		await symbol_actions.create(symbol)
 		refresh_symbols()
 	}
 
 	async function rename_symbol(id, name) {
-		symbol_actions.update(id, { name })
+		await symbol_actions.update(id, { name }).catch((error) => window.alert(error.message))
 		refresh_symbols()
 	}
 
@@ -33,7 +33,7 @@
 	 */
 	async function delete_symbol(symbol_id) {
 		const symbol = $symbols.find((s) => s.id === symbol_id)
-		symbol_actions.delete(symbol)
+		await symbol_actions.delete(symbol).catch((error) => window.alert(error.message))
 		refresh_symbols()
 	}
 
@@ -53,7 +53,7 @@
 				site: $site.id
 			},
 			index
-		)
+		).catch((error) => window.alert(error.message))
 		refresh_symbols()
 	}
 
@@ -64,14 +64,14 @@
 			try {
 				const uploaded = JSON.parse(target.result)
 				const validated = validate_symbol(uploaded)
-				symbol_actions.create({
+				await symbol_actions.create({
 					...validated,
 					id: createUUID(),
 					site: $site.id
 				})
 				refresh_symbols()
 			} catch (error) {
-				console.error(error)
+				window.alert(error.message)
 			}
 		}
 		reader.readAsText(target.files[0])
@@ -106,7 +106,7 @@
 	async function finalize_dnd({ detail }) {
 		if (detail.info.trigger === 'droppedIntoZone') {
 			const rearranged = detail.items.map((item, index) => ({ ...item, index }))
-			await symbol_actions.rearrange(rearranged)
+			await symbol_actions.rearrange(rearranged).catch((error) => window.alert(error.message))
 		}
 		refresh_symbols()
 		dragging = null
