@@ -19,6 +19,8 @@
 	import modal from '../../stores/app/modal'
 	import { click_to_copy } from '$lib/utilities'
 
+	export let openAssets = null
+
 	const page_field_button = {
 		id: 'toolbar--page',
 		title: 'Page',
@@ -89,6 +91,9 @@
 						</div>
 					{/if}
 				{/each}
+				{#if openAssets}
+					<ToolbarButton id="toolbar--files" title="Files" label="Files" icon="mdi:folder-outline" on:click={() => openAssets()} />
+				{/if}
 			</div>
 		</div>
 		<div class="site-name">

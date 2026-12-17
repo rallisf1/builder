@@ -1,5 +1,6 @@
 <script>
 	import '@fontsource/fira-code/index.css'
+	import { setContext } from 'svelte'
 	import { loadIcons, enableCache } from '@iconify/svelte'
 	import { browser } from '$app/environment'
 	import IconButton from './components/IconButton.svelte'
@@ -25,6 +26,8 @@
 
 	export let role = 'DEV'
 	export let librarySites = []
+	export let openAssets = null
+	setContext('primo:open-assets', openAssets)
 
 	$: $userRole = role
 
@@ -119,7 +122,7 @@
 		{/if}
 	</div>
 	<div slot="right">
-		<Toolbar>
+		<Toolbar {openAssets}>
 			<slot name="toolbar"><!-- optional fallback --></slot>
 		</Toolbar>
 		<slot />

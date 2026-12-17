@@ -1,12 +1,25 @@
 <script>
 	import Icon from '@iconify/svelte'
-	import { createEventDispatcher } from 'svelte'
+	import { createEventDispatcher, getContext, onDestroy } from 'svelte'
 	import TextInput from '$lib/ui/TextInput.svelte'
 	import Spinner from '$lib/ui/Spinner.svelte'
 	import site from '$lib/stores/data/site'
 	import { storageChanged } from '$lib/database'
 
 	const dispatch = createEventDispatcher()
+	const openAssets = getContext('primo:open-assets')
+	let active = true
+	onDestroy(() => { active = false })
+
+	async function chooseImage() {
+		const image = await openAssets(true)
+		if (!active || !image) return
+		imagePreview = image.url
+		set_url(image.url)
+		const type = image.mime?.replace('image/', '') || null
+		field.options = { ...field.options, original_type: type, type, size: image.size == null ? null : Math.round(image.size / 1000) }
+		dispatch('input', field)
+	}
 
 	const defaultValue = {
 		alt: '',
@@ -55,7 +68,7 @@
 				// Now we have a `blob` containing webp data
 
 				// Use the file rename trick to turn it back into a file
-				const myImage = new File([blob], `${blob.name}.${new_type}`, { type: blob.type })
+				const myImage = new File([blob], `${blob.name}.${new_type}`, { type: blob.type }, { type: blob.type })
 				uploadImage(myImage)
 			}, `image/${new_type}`)
 		}
@@ -131,6 +144,7 @@
 			{/if}
 		</div>
 		<div class="inputs">
+		{#if openAssets}<button type="button" class="choose-asset" on:click={chooseImage}>Choose from site files</button>{/if}
 			<TextInput bind:value={field.value.alt} on:input label="Description" />
 			<TextInput
 				value={field.value.url}
@@ -167,6 +181,7 @@
 <slot />
 
 <style lang="postcss">
+	.choose-asset { justify-self: start; text-decoration: underline; }
 	* {
 		--TextInput-label-font-size: 0.75rem;
 	}

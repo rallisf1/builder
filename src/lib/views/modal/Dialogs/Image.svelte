@@ -1,8 +1,18 @@
 <script>
-	import { createEventDispatcher } from 'svelte'
+	import { createEventDispatcher, getContext, onDestroy } from 'svelte'
 	import Icon from '@iconify/svelte'
 
 	const dispatch = createEventDispatcher()
+	const openAssets = getContext('primo:open-assets')
+	let active = true
+	onDestroy(() => { active = false })
+
+	async function chooseImage() {
+		const image = await openAssets(true)
+		if (!active || !image) return
+		imagePreview = image.url
+		setValue({ url: image.url, size: image.size == null ? null : Math.round(image.size / 1000) })
+	}
 	import PrimaryButton from '../../../components/buttons/PrimaryButton.svelte'
 	import Spinner from '../../../components/misc/Spinner.svelte'
 	import { storageChanged } from '$lib/database'
@@ -97,6 +107,7 @@
 		{/if}
 		<form on:submit|preventDefault={() => dispatch('submit', value)}>
 			<div class="inputs">
+				{#if openAssets}<button type="button" class="choose-asset" on:click={chooseImage}>Choose from site files</button>{/if}
 				<label class="image-input">
 					<span>URL</span>
 					<!-- svelte-ignore a11y-autofocus -->
@@ -124,6 +135,7 @@
 <slot />
 
 <style lang="postcss">
+	.choose-asset { justify-self: start; text-decoration: underline; }
 	.image-info {
 		display: flex;
 		flex-direction: column;
