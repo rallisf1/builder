@@ -2,20 +2,30 @@
 	import { tick } from 'svelte'
 	import _ from 'lodash-es'
 	import { downloadBlob } from './download'
-	import { fetchJSON } from './fetch-json'
+	import BlockLibrary from './BlockLibrary.svelte'
 	import { userRole } from './stores/app/misc'
 	import site from './stores/data/site'
 	import symbols from './stores/data/symbols'
 	import Icon from '@iconify/svelte'
 	import { Symbol } from './const'
 	import Sidebar_Symbol from './Sidebar_Symbol.svelte'
-	import { symbols as symbol_actions, active_page } from './stores/actions'
+	import { symbols as symbol_actions } from './stores/actions'
 	import { createUUID } from './utilities'
 	import { validate_symbol } from '$lib/converter'
 	import { dndzone, SOURCES, TRIGGERS } from 'svelte-dnd-action'
 	import { flip } from 'svelte/animate'
 
+	export let librarySites = []
 	let active_tab = 'site'
+	let symbolList
+	$: otherSites = librarySites.filter(({ id }) => id !== $site.id)
+
+	async function showCopiedBlock(id) {
+		active_tab = 'site'
+		await refresh_symbols()
+		await tick()
+		symbolList?.querySelector('[data-symbol-id="' + id + '"]')?.focus()
+	}
 
 	async function create_symbol() {
 		const symbol = Symbol({ site: $site.id })
@@ -87,13 +97,6 @@
 		downloadBlob(blob, `${symbol.name || symbol.id}.json`)
 	}
 
-	async function get_primo_blocks() {
-		const data = await fetchJSON(
-			'https://raw.githubusercontent.com/mateomorris/primo-library/main/primo.json'
-		)
-		return data.symbols.map((s) => ({ ...s, _drag_id: createUUID() }))
-	}
-
 	let draggable_symbols = $symbols.map((s) => ({ ...s, _drag_id: s.id }))
 	$: refresh_symbols($symbols)
 
@@ -154,6 +157,7 @@
 			<!-- svelte-ignore a11y-no-static-element-interactions -->
 			<div
 				class="symbols"
+				bind:this={symbolList}
 				use:dndzone={{
 					items: draggable_symbols,
 					flipDurationMs,
@@ -166,7 +170,7 @@
 				on:finalize={finalize_dnd}
 			>
 				{#each draggable_symbols as symbol, i (symbol._drag_id)}
-					<div animate:flip={{ duration: flipDurationMs }}>
+					<div class="symbol-row" data-symbol-id={symbol.id} tabindex="-1" animate:flip={{ duration: flipDurationMs }}>
 						<Sidebar_Symbol
 							{symbol}
 							header_hidden={dragging === symbol._drag_id}
@@ -199,31 +203,7 @@
 			</div>
 		{/if}
 	{:else}
-		{#await get_primo_blocks() then primo_blocks}
-			<div
-				class="symbols"
-				use:dndzone={{
-					items: primo_blocks,
-					flipDurationMs,
-					dropTargetStyle: '',
-					centreDraggedOnCursor: true,
-					morphDisabled: true
-				}}
-				on:consider={consider_dnd}
-				on:finalize={finalize_dnd}
-			>
-				{#each primo_blocks as symbol, i}
-					<Sidebar_Symbol
-						{symbol}
-						controls_enabled={false}
-						header_hidden={dragging === symbol._drag_id}
-							layoutLocked={previewLayoutLocked}
-					/>
-				{/each}
-			</div>
-		{:catch}
-			<p role="alert">Could not load Primo blocks.</p>
-		{/await}
+		<BlockLibrary sites={otherSites} targetSite={$site} onAdded={showCopiedBlock} />
 	{/if}
 </div>
 
@@ -300,6 +280,8 @@
 			}
 		}
 	}
+
+	.symbol-row:focus { outline: 2px solid var(--primo-color-brand, #a98bff); outline-offset: 3px; border-radius: 0.25rem; }
 
 	.symbols {
 		padding-inline: 1.5rem;

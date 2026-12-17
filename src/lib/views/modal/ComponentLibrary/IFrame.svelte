@@ -6,6 +6,7 @@
 	export let componentCode
 	export let height = 0
 	export let layoutLocked = false
+	export let sandbox = undefined
 
 	let container
 	let iframe
@@ -64,10 +65,11 @@
 				style:height={100 / scaleRatio + '%'}
 				scrolling="no"
 				title="Preview HTML"
+				{sandbox}
 				on:load={() => measure(container, iframe)}
 				srcdoc={componentPreview(componentCode)}
 				bind:this={iframe}
-			/>
+			></iframe>
 		{/if}
 	</div>
 </div>

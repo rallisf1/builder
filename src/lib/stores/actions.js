@@ -57,22 +57,18 @@ function update_row(store, saved) {
 	store.update((items) => items.map((item) => item.id === saved.id ? { ...item, ...saved } : item))
 }
 
-async function change_blocks(original, updated, { added, removed, imported_symbol } = {}) {
+async function change_blocks(original, updated, { added, removed } = {}) {
 	const page_id = get(activePageID)
 	const site_id = get(site).id
-	async function persist(before, after, insert, remove, import_symbol, remove_symbol) {
+	async function persist(before, after, insert, remove) {
 		const saved = await dataChanged({
 			table: 'sections', action: 'edit_page_blocks',
 			data: {
 				page_id, expected_order: ids(before), new_order: ids(after),
-				added: insert ?? null, removed: remove ?? null,
-				imported_symbol: import_symbol ?? null, remove_symbol: remove_symbol ?? null
+				added: insert ?? null, removed: remove ?? null
 			}
 		})
 		if (get(site).id !== site_id) return
-		if (import_symbol) stores.symbols.update((items) =>
-			[...items, import_symbol].sort((a, b) => a.index - b.index))
-		if (remove_symbol) stores.symbols.update((items) => items.filter(({ id }) => id !== remove_symbol))
 		if (get(activePageID) === page_id) {
 			stores.sections.set(saved || after.map((block, index) => ({ ...block, index })))
 			void update_page_preview()
@@ -80,8 +76,8 @@ async function change_blocks(original, updated, { added, removed, imported_symbo
 	}
 
 	await update_timeline({
-		doing: () => persist(original, updated, added, removed, imported_symbol),
-		undoing: () => persist(updated, original, removed, added, undefined, imported_symbol?.id)
+		doing: () => persist(original, updated, added, removed),
+		undoing: () => persist(updated, original, removed, added)
 	})
 }
 
@@ -113,6 +109,38 @@ export const symbols = {
 			doing: () => persist(original, next, { ...symbol, index }),
 			undoing: () => persist(next, original, undefined, symbol.id)
 		})
+	},
+	copy_from_site: async (source) => {
+		const target_site = get(site).id
+		const new_id = createUUID()
+		const draft = ({ name, code, fields, content }) => cloneDeep({ name, code, fields, content })
+		const expected = draft(source)
+		let copied
+
+		await update_timeline({
+			doing: async () => {
+				copied = await dataChanged({
+					table: 'symbols', action: 'copy_editor_symbol',
+					data: { source_id: source.id, target_site, new_id, expected }
+				})
+				if (!copied) throw new Error('Could not copy the block')
+				if (get(site).id === target_site) {
+					stores.symbols.update((items) =>
+						[...items.filter(({ id }) => id !== new_id), copied]
+							.sort((a, b) => a.index - b.index || a.id.localeCompare(b.id)))
+				}
+			},
+			undoing: async () => {
+				await dataChanged({
+					table: 'symbols', action: 'undo_editor_symbol_copy',
+					data: { target_site, copied_id: new_id, expected: draft(copied) }
+				})
+				if (get(site).id === target_site) {
+					stores.symbols.update((items) => items.filter(({ id }) => id !== new_id))
+				}
+			}
+		})
+		return new_id
 	},
 	update: async (id, draft, baseline = get(stores.symbols).find((item) => item.id === id)) => {
 		const site_id = get(site).id
@@ -190,28 +218,6 @@ export const active_page = {
 			symbol: symbol.id
 		}
 		await change_blocks(original, add_to_order(original, added, position), { added })
-	},
-	add_primo_block: async (symbol, position) => {
-		const original = get(stores.sections)
-		const imported_symbol = {
-			id: createUUID(),
-			name: symbol.name,
-			index: get(stores.symbols).length,
-			site: get(site).id,
-			code: symbol.code,
-			content: cloneDeep(symbol.content || {}),
-			fields: symbol.fields
-		}
-		for (const language of Object.keys(get(site_content))) {
-			imported_symbol.content[language] ??= cloneDeep(imported_symbol.content.en || {})
-		}
-		const added = {
-			id: createUUID(),
-			page: get(activePageID),
-			content: cloneDeep(imported_symbol.content),
-			symbol: imported_symbol.id
-		}
-		await change_blocks(original, add_to_order(original, added, position), { added, imported_symbol })
 	},
 	move_block: async (block, offset) => {
 		const original = get(stores.sections)

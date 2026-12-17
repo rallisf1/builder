@@ -32,9 +32,8 @@
 	const dispatch = createEventDispatcher()
 
 	export let block
-	export let primo_symbol = null
 
-	$: symbol = primo_symbol || $symbols.find((symbol) => symbol.id === block.symbol)
+	$: symbol = $symbols.find((symbol) => symbol.id === block.symbol)
 
 	let node
 

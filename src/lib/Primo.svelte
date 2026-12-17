@@ -24,6 +24,7 @@
 	export let data
 
 	export let role = 'DEV'
+	export let librarySites = []
 
 	$: $userRole = role
 
@@ -108,7 +109,9 @@
 <HSplitPane bind:leftPaneSize bind:rightPaneSize style="margin-top:54px">
 	<div slot="left">
 		{#if showing_sidebar}
-			<Sidebar />
+			{#key data.site.id}
+				<Sidebar {librarySites} />
+			{/key}
 		{:else}
 			<div class="expand primo-reset">
 				<IconButton on:click={reset} icon="tabler:layout-sidebar-left-expand" />

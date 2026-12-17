@@ -7,7 +7,7 @@
 	import ComponentNode from './Layout/ComponentNode.svelte'
 	import BlockToolbar from './Layout/BlockToolbar.svelte'
 	import LockedOverlay from './Layout/LockedOverlay.svelte'
-	import { dndzone, SHADOW_ITEM_MARKER_PROPERTY_NAME } from 'svelte-dnd-action'
+	import { dndzone, SHADOW_ITEM_MARKER_PROPERTY_NAME, TRIGGERS } from 'svelte-dnd-action'
 	import { isEqual, cloneDeep } from 'lodash-es'
 	import { code as siteCode } from '../../stores/data/site'
 	import { locale, writingDirection, locked_blocks, showingIDE } from '../../stores/app/misc'
@@ -126,29 +126,11 @@
 
 	let dragged_symbol = null
 	function consider_dnd({ detail }) {
-		dragged_symbol = detail.items
-			.map((item, index) => ({ ...item, index }))
-			.find((item) => item.isDndShadowItem)
-
-		console.log({ detail, dragged_symbol })
-
-		if (!dragged_symbol) return
-
-		const is_site_symbol = $symbols.some((s) => s.id === dragged_symbol.id)
-		if (is_site_symbol) {
-			console.log('Site symbol')
-			draggable_sections = detail.items
-		} else {
-			console.log('Primo symbol')
-			dragged_symbol.is_primo_block = true
-			draggable_sections = detail.items.map((item) => {
-				if (item[SHADOW_ITEM_MARKER_PROPERTY_NAME]) {
-					// currently dragged item
-					console.log('adding primo symbol', item)
-					return { ...item, primo_symbol: item }
-				} else return item
-			})
-		}
+		const index = detail.items.findIndex((item) => item[SHADOW_ITEM_MARKER_PROPERTY_NAME])
+		const symbol = $symbols.find(({ id }) => id === detail.items[index]?.id)
+		dragged_symbol = symbol ? { symbol, index } : null
+		if (dragged_symbol) draggable_sections = detail.items
+		else refresh_sections()
 	}
 
 	async function change_blocks_in_editor(operation) {
@@ -164,11 +146,14 @@
 		}
 	}
 
-	async function finalize_dnd() {
+	async function finalize_dnd({ detail }) {
 		const block = dragged_symbol
-		if (!block) return
-		await change_blocks_in_editor(() => block.is_primo_block
-			? active_page.add_primo_block(block, block.index) : active_page.add_block(block, block.index))
+		dragged_symbol = null
+		if (block && detail.info.trigger === TRIGGERS.DROPPED_INTO_ZONE) {
+			await change_blocks_in_editor(() => active_page.add_block(block.symbol, block.index))
+		} else {
+			refresh_sections()
+		}
 	}
 
 	let hovered_block = null
@@ -325,7 +310,6 @@
 			{#if block[SHADOW_ITEM_MARKER_PROPERTY_NAME]}
 				<div class="block-placeholder">
 					<ComponentNode
-						primo_symbol={block.primo_symbol}
 						block={{
 							...block,
 							symbol: block.id
