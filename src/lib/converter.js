@@ -1,6 +1,7 @@
 import _ from 'lodash-es'
 import { createUUID, createUniqueID } from './utilities'
 import { getEmptyValue } from './utils.js'
+import { remapCollections } from './collections.js'
 
 const Field = (field) => {
   if (field.type === 'content') {
@@ -19,13 +20,12 @@ export function validate_site_structure_v2(site) {
   const new_site_id = createUUID()
 
   // current site version -> replace IDs & return
-  if (site.version === 2) {
-    const new_page_ids = new Map()
+  if (site.version === 2 || site.version === 3) {
+    const new_page_ids = new Map(site.pages.map(({ id }) => [id, createUUID()]))
     const new_symbol_ids = new Map()
 
     const parent_pages = site.pages.filter(p => p.parent === null).map(page => {
-      const new_id = createUUID()
-      new_page_ids.set(page.id, new_id)
+      const new_id = new_page_ids.get(page.id)
       return ({
         ...page,
         id: new_id,
@@ -33,9 +33,11 @@ export function validate_site_structure_v2(site) {
       })
     })
     const child_pages = site.pages.filter(p => p.parent !== null)
+    const { transformContent, ...collections } = remapCollections(site, new_site_id, new_page_ids, createUUID)
 
     return {
       ...site,
+      ...(site.version === 3 ? collections : {}),
       site: {
         ...site.site,
         id: new_site_id
@@ -43,8 +45,7 @@ export function validate_site_structure_v2(site) {
       pages: [
         ...parent_pages,
         ...child_pages.map(page => {
-          const new_id = createUUID()
-          new_page_ids.set(page.id, new_id)
+          const new_id = new_page_ids.get(page.id)
           return ({
             ...page,
             id: new_id,
@@ -58,12 +59,15 @@ export function validate_site_structure_v2(site) {
         new_symbol_ids.set(s.id, new_id)
         return ({
           ...s,
+          content: transformContent(s.content),
+          fields: s.fields.map((field) => field.type === 'base-records' ? { ...field, default: transformContent(field.default) } : field),
           id: new_id,
           site: new_site_id
         })
       }),
       sections: site.sections.map(s => ({
         ...s,
+        content: transformContent(s.content),
         id: createUUID(),
         symbol: new_symbol_ids.get(s.symbol),
         page: new_page_ids.get(s.page)

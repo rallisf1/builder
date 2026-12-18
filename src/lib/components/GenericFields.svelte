@@ -12,6 +12,8 @@
 
 	export let fields
 	export let showCode = true
+	export let allowBaseRecords = false
+	export let collectionSchema = false
 
 	const dispatch = createEventDispatcher()
 
@@ -171,6 +173,8 @@
 		{#each fields as field, i (field.id)}
 			<FieldItem
 				{field}
+				{allowBaseRecords}
+				{collectionSchema}
 				isFirst={i === 0}
 				isLast={i === fields.length - 1}
 				on:duplicate={duplicateField}
@@ -183,7 +187,7 @@
 				}}
 			/>
 		{/each}
-		<button class="field-button" on:click={addField} {disabled}>
+		<button type="button" class="field-button" on:click={addField} {disabled}>
 			<Icon icon="fa-solid:plus" />
 			<span>Add a Field</span>
 		</button>

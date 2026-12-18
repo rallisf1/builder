@@ -58,6 +58,8 @@ export {
 	getPageData,
 	get_content_with_static
 }
+export { default as BaseFields } from './components/GenericFields.svelte'
+export { getEmptyValue } from './field-content.js'
 export { createUUID } from './utilities.js'
 export { formatRelativeTime } from './relative-time.js'
 export default Primo

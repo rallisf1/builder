@@ -1,6 +1,7 @@
 <script>
 	import _ from 'lodash-es'
-	import { onDestroy, tick } from 'svelte'
+	import { getContext, onDestroy, tick } from 'svelte'
+	import { readable } from 'svelte/store'
 	import { browser } from '$app/environment'
 	import { fade } from 'svelte/transition'
 	import { flip } from 'svelte/animate'
@@ -28,6 +29,8 @@
 	import { realtimeChanged } from '$lib/database'
 
 	export let page
+	const collectionPreview = getContext('primo:collection-preview') ?? readable(null)
+	$: recordContext = $collectionPreview?.page === page.id ? $collectionPreview.record : null
 
 	let html_head = ''
 	let html_below = ''
@@ -47,13 +50,14 @@
 		$pageContent = page_data.content
 	}
 
-	const cached = { pageCode: null, siteCode: null }
+	const cached = { pageCode: null, siteCode: null, record: null }
 	let latest_run = 0
 	let head_nodes = []
 	let preview_style
-	$: if (browser) set_page_html($pageCode, $siteCode)
-	async function set_page_html(pageCode, siteCode) {
-		if (isEqual(pageCode, cached.pageCode) && isEqual(siteCode, cached.siteCode)) return
+	$: if (browser) set_page_html($pageCode, $siteCode, recordContext)
+	async function set_page_html(pageCode, siteCode, record) {
+		if (isEqual(pageCode, cached.pageCode) && isEqual(siteCode, cached.siteCode) && isEqual(record, cached.record)) return
+		cached.record = record
 
 		const this_run = ++latest_run
 
@@ -67,6 +71,7 @@
 		if (!preview_style.isConnected) document.head.appendChild(preview_style)
 
 		const data = getPageData({})
+		if (record) data.record = record
 		const [head, below] = await Promise.all([
 			processCode({
 				component: {

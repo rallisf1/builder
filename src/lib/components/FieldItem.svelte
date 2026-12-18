@@ -16,6 +16,9 @@
 	export let isLast
 	export let options = []
 	export let top_level = true
+	export let allowBaseRecords = false
+	export let collectionSchema = false
+	const bases = getContext('primo:bases')
 
 	function validateFieldKey(key) {
 		// replace dash and space with underscore
@@ -98,6 +101,8 @@
 			return typeof field_value === 'object' && 'url' in field_value && 'label' in field_value
 		} else if (type === 'markdown') {
 			return typeof field_value === 'object' && 'markdown' in field_value && 'html' in field_value
+		} else if (type === 'base-records') {
+			return typeof field_value === 'object' && field_value !== null && !Array.isArray(field_value)
 		} else if (type === 'text') {
 			return typeof field_value === 'string'
 		} else if (type === 'url') {
@@ -149,7 +154,8 @@
 		value={field.type}
 		slot="type"
 	>
-		{#each $fieldTypes as field}
+		{#each $fieldTypes.filter((field) => (field.id !== 'base-records' || (bases && allowBaseRecords && level === 0))
+			&& (!collectionSchema || field.id !== 'info')) as field}
 			<option value={field.id}>{field.label}</option>
 		{/each}
 	</select>
@@ -246,6 +252,7 @@
 			isLast={i === field.fields.length - 1}
 			options={visibilityOptions}
 			top_level={false}
+			{collectionSchema}
 			level={level + 1}
 			on:delete
 			on:move
@@ -260,6 +267,7 @@
 	{/each}
 	{#if field.type === 'repeater' || field.type === 'group'}
 		<button
+			type="button"
 			class="subfield-button"
 			data-level={level}
 			on:click={() => dispatch('createsubfield', field)}

@@ -28,6 +28,10 @@
 	export let librarySites = []
 	export let openAssets = null
 	setContext('primo:open-assets', openAssets)
+	export let bases = null
+	export let collectionPreview = null
+	setContext('primo:bases', bases)
+	setContext('primo:collection-preview', collectionPreview)
 
 	$: $userRole = role
 

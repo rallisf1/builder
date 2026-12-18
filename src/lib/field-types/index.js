@@ -1,3 +1,4 @@
+import BaseRecords from './BaseRecords.svelte'
 import Number from './Number.svelte'
 import Image from './Image.svelte'
 import Markdown from './Markdown.svelte'
@@ -13,6 +14,7 @@ import ContentField from './ContentField.svelte'
 import IconPicker from './IconPicker.svelte'
 
 export default [
+	{ id: 'base-records', label: 'Base records', component: BaseRecords },
 	{
 		id: 'repeater',
 		label: 'Repeater',

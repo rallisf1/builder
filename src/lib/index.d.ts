@@ -83,13 +83,22 @@ export type User = {
 	created_at: string;
 }
 
+export type Base = { id: string; site: string; name: string; fields: Field[]; parent_base: string | null; revision?: number }
+export type BaseRecord = { id: string; site: string; base: string; parent: string | null; name: string; content: Content; published: boolean; revision?: number; created_at?: string }
+export type BasePage = { page: string; site: string; base: string; prefix: string; slug_field: string; revision?: number }
+
 export type Site_Data = {
 	site: Site;
 	pages: Array<Page>;
 	sections: Array<Section>;
 	symbols: Array<Symbol>;
+	bases?: Base[];
+	base_records?: BaseRecord[];
+	base_pages?: BasePage[];
 }
 export { default } from './Primo.svelte'
+export { default as BaseFields } from './components/GenericFields.svelte'
+export { getEmptyValue } from './field-content.js'
 export { default as PrimoPage } from './views/editor/Page.svelte'
 export { database_subscribe, storage_subscribe, realtime_subscribe } from './database.js'
 export { deploy, deploy_subscribe } from './deploy.js'

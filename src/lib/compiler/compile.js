@@ -1,8 +1,9 @@
 import { compile, VERSION } from 'svelte/compiler'
 import { exports as resolveExports } from 'resolve.exports'
 import commonjs from './commonjs.js'
+export { collectionContext, collectionQuery, remapCollections, collectionSlug } from '../collections.js'
 export { get_content_with_static } from '../field-content.js'
-export { buildPage, buildSite } from './site-build.js'
+export { prepareCollectionPreview, buildPage, buildSite } from './site-build.js'
 
 /** @param {(raw: string) => Promise<string>} compileStyle */
 export function cacheStyles(compileStyle) {

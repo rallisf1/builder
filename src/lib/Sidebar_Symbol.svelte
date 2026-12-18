@@ -6,6 +6,9 @@
 	import MenuPopup from '$lib/components/MenuPopup.svelte'
 	import IconButton from '$lib/components/IconButton.svelte'
 	import { processCode } from '$lib/utils'
+	import { previewCollectionProps } from '$lib/collections.js'
+	import { readable } from 'svelte/store'
+	const collectionPreview = getContext('primo:collection-preview') ?? readable(null)
 	import { code as siteCode } from '$lib/stores/data/site'
 	import { code as pageCode } from '$lib/stores/app/activePage'
 	import { locale } from '$lib/stores/app/misc'
@@ -118,21 +121,21 @@
 	onDestroy(() => { previewRequest++ })
 
 	$: if (browser && previewReady) {
-		compile_component_code(symbol, $locale, $siteCode.css + $pageCode.css)
+		compile_component_code(symbol, $locale, $siteCode.css + $pageCode.css, $collectionPreview)
 	}
 	$: if (!layoutLocked && nextPreview?.request === previewRequest) {
 		component_error = nextPreview.result.error
 		componentCode = component_error ? undefined : nextPreview.result
 	}
 
-	async function compile_component_code(symbol, language, parentCSS) {
+	async function compile_component_code(symbol, language, parentCSS, context) {
 		const request = ++previewRequest
 		try {
 			const result = await processCode({
 				component: {
 					...symbol.code,
 					css: parentCSS + (symbol.code.css || ''),
-					data: symbol.content?.[language] || symbol.content?.en || {}
+					data: previewCollectionProps(symbol.fields, symbol.content?.[language] || symbol.content?.en || {}, context)
 				},
 				hydrated: false
 			})

@@ -7,7 +7,7 @@
 </script>
 
 <script>
-	import { onDestroy } from 'svelte'
+	import { getContext, onDestroy } from 'svelte'
 	import _ from 'lodash-es'
 	import { fade } from 'svelte/transition'
 	import Icon from '@iconify/svelte'
@@ -18,6 +18,8 @@
 	import BubbleMenu from '@tiptap/extension-bubble-menu'
 	import FloatingMenu from '@tiptap/extension-floating-menu'
 	import { tick, createEventDispatcher } from 'svelte'
+	import { readable } from 'svelte/store'
+	import { id as activePageId } from '$lib/stores/app/activePage'
 	import { browser } from '$app/environment'
 	import { processCode, convert_html_to_markdown } from '$lib/utils'
 	import { hovering_outside } from '$lib/utilities'
@@ -27,26 +29,28 @@
 	import { update_section_content } from '$lib/stores/actions'
 	import MarkdownButton from './MarkdownButton.svelte'
 	import modal from '$lib/stores/app/modal'
+	import { previewCollectionProps } from '$lib/collections.js'
 	import { get_content_with_static } from '$lib/stores/helpers'
 
 	const dispatch = createEventDispatcher()
 
 	export let block
+	const collectionPreview = getContext('primo:collection-preview') ?? readable(null)
 
 	$: symbol = $symbols.find((symbol) => symbol.id === block.symbol)
 
 	let node
 
-	$: component_data = get_content_with_static({
-		component: block,
-		symbol,
-		loc: $locale
-	})
+	$: component_data = withCollectionData(block, symbol, $locale, $collectionPreview?.page === $activePageId ? $collectionPreview : null)
+
+	function withCollectionData(block, symbol, language, context) {
+		return previewCollectionProps(symbol?.fields, get_content_with_static({ component: block, symbol, loc: language }), context, block.id)
+	}
 
 	let html = ''
 	let css = ''
 	let js = ''
-	$: node && compile_component_code(symbol?.code)
+	$: node && compile_component_code(symbol?.code, Object.keys(component_data).join(','))
 
 	async function save_edited_value(key, value) {
 		const draft = _.set(_.cloneDeep(local_component_data), key, value)
@@ -111,7 +115,8 @@
 
 	let error = ''
 	let compileRequest = 0
-	async function compile_component_code(raw_code) {
+	let propKeys = ''
+	async function compile_component_code(raw_code, keys) {
 		if (!raw_code) {
 			compileRequest++
 			error = 'The block definition is missing.'
@@ -119,7 +124,8 @@
 		}
 		// workaround for this function re-running anytime something changes on the page
 		// (as opposed to when the code actually changes)
-		if (html !== raw_code.html || css !== raw_code.css || js !== raw_code.js) {
+		if (html !== raw_code.html || css !== raw_code.css || js !== raw_code.js || propKeys !== keys) {
+			propKeys = keys
 			html = raw_code.html
 			css = raw_code.css
 			js = raw_code.js

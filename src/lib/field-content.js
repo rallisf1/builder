@@ -1,6 +1,7 @@
 export function getEmptyValue(field) {
   if (field.default !== undefined) return field.default
   switch (field.type) {
+    case 'base-records': return { base: '', order: 'created_at', direction: 'desc', limit: 10, scope: 'all' }
     case 'repeater': return []
     case 'group': return Object.fromEntries(field.fields.map((child) => [child.key, getEmptyValue(child)]))
     case 'image': return { url: '', src: '', alt: '', size: null }

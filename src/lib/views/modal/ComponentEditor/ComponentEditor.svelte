@@ -23,6 +23,10 @@
 	import { autoRefresh } from '../../../components/misc/CodePreview.svelte'
 
 	import { processCode, processCSS, wrapInStyleTags } from '../../../utils'
+	import { previewCollectionProps } from '$lib/collections.js'
+	import { readable } from 'svelte/store'
+	import { getContext as collectionContext } from 'svelte'
+	const collectionPreview = collectionContext('primo:collection-preview') ?? readable(null)
 	import { locale, onMobile, userRole } from '../../../stores/app/misc'
 
 	import symbols from '../../../stores/data/symbols'
@@ -88,13 +92,7 @@
 	}
 
 	// component data for compiling
-	$: data = get_data($locale, local_content)
-	function get_data(loc, content) {
-		return {
-			...getPageData({ loc }), // pass in page data for page head
-			...content[loc]
-		}
-	}
+	$: data = previewCollectionProps(fields, { ...getPageData({ loc: $locale }), ...local_content[$locale] }, $collectionPreview, component.id)
 
 	// swap content out of on-screen fields when locale changes
 	$: setupComponent($locale)
@@ -327,7 +325,7 @@
 
 <main class:showing-fields={tab === 'fields'} lang={$locale}>
 	{#if tab === 'fields'}
-		<GenericFields
+		<GenericFields allowBaseRecords
 			bind:fields
 			on:input={() => {
 				refresh_preview()
@@ -352,7 +350,7 @@
 		>
 			<div slot="left" style="display: flex; flex-direction: column">
 				{#if tab === 'content'}
-					<GenericFields
+					<GenericFields allowBaseRecords
 						bind:fields
 						on:save={save_component}
 						on:input={() => {
